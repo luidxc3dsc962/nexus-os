@@ -1,0 +1,117 @@
+name: Construir NEXUS OS V10
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build.yml'
+
+concurrency:
+  group: nexus-os-iso
+  cancel-in-progress: false
+
+jobs:
+  iso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    container:
+      image: debian:trixie
+      options: --privileged
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Instalar herramientas
+        run: |
+          apt-get update
+          apt-get install -y live-build debootstrap squashfs-tools xorriso ca-certificates
+
+      - name: Configurar y construir
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /build && cd /build
+          lb config \
+            --mode debian \
+            --distribution trixie \
+            --architectures amd64 \
+            --binary-images iso-hybrid \
+            --debian-installer none \
+            --initsystem systemd \
+            --linux-flavours amd64 \
+            --archive-areas "main contrib non-free-firmware" \
+            --iso-volume "NEXUS_OS_10" \
+            --bootappend-live "boot=live components hostname=nexus-os username=nexus locales=es_ES.UTF-8 keyboard-layouts=latam"
+
+          mkdir -p config/package-lists config/hooks/normal config/includes.chroot/etc/skel/Desktop
+          cat > config/package-lists/nexus.list.chroot <<'LIST'
+          live-boot
+          live-config
+          live-config-systemd
+          linux-image-amd64
+          sudo
+          user-setup
+          locales
+          xorg
+          xfce4
+          xfce4-goodies
+          lightdm
+          lightdm-gtk-greeter
+          network-manager
+          network-manager-gnome
+          bluez
+          blueman
+          pipewire-audio
+          pavucontrol
+          xfce4-pulseaudio-plugin
+          firefox-esr
+          firefox-esr-l10n-es-es
+          gvfs-backends
+          gnome-software
+          calamares
+          calamares-settings-debian
+          firmware-linux
+          firmware-iwlwifi
+          firmware-realtek
+          firmware-sof-signed
+          firmware-intel-graphics
+          firmware-intel-misc
+          firmware-intel-sound
+          LIST
+
+          cat > config/hooks/normal/9000-nexus.hook.chroot <<'HOOK'
+          #!/bin/sh
+          set -e
+          echo 'PRETTY_NAME="NEXUS OS 10"' > /tmp/os-release
+          grep -v '^PRETTY_NAME=' /usr/lib/os-release >> /tmp/os-release
+          cp /tmp/os-release /usr/lib/os-release
+          printf 'NEXUS OS 10 \\n \\l\n' > /etc/issue
+          if [ -f /etc/locale.gen ]; then
+            sed -i 's/^#[[:space:]]*\(es_ES\.UTF-8 UTF-8\)/\1/' /etc/locale.gen || true
+            locale-gen || true
+          fi
+          HOOK
+          chmod +x config/hooks/normal/9000-nexus.hook.chroot
+
+          echo "Your device. Your system. Your world." > config/includes.chroot/etc/skel/Desktop/Bienvenido.txt
+
+          lb build
+
+          ISO="$(ls -1 ./*.iso | head -n 1)"
+          test -n "$ISO"
+          echo "ISO generada: $ISO"
+          cp "$ISO" "$GITHUB_WORKSPACE/NEXUS-OS-10-amd64.iso"
+          cd "$GITHUB_WORKSPACE"
+          SIZE="$(stat -c%s NEXUS-OS-10-amd64.iso)"
+          echo "Tamaño: $SIZE bytes"
+          test "$SIZE" -gt 200000000
+          sha256sum NEXUS-OS-10-amd64.iso > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Guardar la ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXUS-OS-10
+          path: |
+            NEXUS-OS-10-amd64.iso
+            SHA256SUMS
+          compression-level: 0
