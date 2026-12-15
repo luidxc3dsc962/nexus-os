@@ -2,7 +2,7 @@
 
 Sistema Linux en construcción basado en Debian 13 (trixie), escritorio XFCE, imagen Live para USB.
 
-**Estado:** la configuración de construcción está preparada. La ISO todavía no está verificada: hasta que una ejecución de Actions termine en verde y se pruebe en una máquina virtual, esto no es un sistema operativo arrancable.
+**Estado:** la imagen se construye y se publica como artefacto (1,6 GB), pero todavía no se ha arrancado en ninguna máquina. Hasta que una prueba en máquina virtual funcione, esto no es un sistema operativo arrancable verificado.
 
 ## Qué hace este repositorio
 
@@ -44,9 +44,22 @@ sha256sum -c SHA256SUMS
 - No cambies el firmware del Chromebook ni instales en él hasta que la ISO arranque en la máquina virtual.
 - Quitar ChromeOS borra los archivos del equipo, y un fallo de firmware puede dejarlo inservible.
 
+## Última construcción
+
+| Dato | Valor |
+| --- | --- |
+| Fecha | 2026-12-15 |
+| Ejecución | [49671701570](https://github.com/luidxc3dsc962/nexus-os/actions/runs/49671701570) |
+| Resultado | en verde |
+| Archivo | `NEXUS-OS-10-amd64.iso` (`live-image-amd64.hybrid.iso`) |
+| Tamaño | 1.613.086.720 bytes (1,6 GB) |
+| SHA256 | `c0a65a6b4f49c72cb03961dd28214e02be642751fdf85bcbfe5750442db141c1` |
+
+Esta construcción generó la imagen y pasó la comprobación de tamaño del flujo de trabajo. Que arranque sigue sin comprobar: no se ha iniciado en ninguna máquina virtual.
+
 ## Pendiente
 
-- [ ] Primera ISO construida y descargada
+- [x] Primera ISO construida
 - [ ] Arranque comprobado en máquina virtual
 - [ ] Escritorio NEXUS propio (hoy es XFCE sin personalizar)
 - [ ] Instalación comprobada con Calamares
