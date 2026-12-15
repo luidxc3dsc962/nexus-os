@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - '.github/workflows/build.yml'
+      - 'scripts/**'
 
 concurrency:
   group: nexus-os-iso
@@ -13,13 +14,16 @@ concurrency:
 jobs:
   iso:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 240
     container:
       image: debian:trixie
       options: --privileged
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
       - name: Instalar herramientas
         run: |
           apt-get update
@@ -40,7 +44,7 @@ jobs:
             --linux-flavours amd64 \
             --archive-areas "main contrib non-free-firmware" \
             --iso-volume "NEXUS_OS_10" \
-            --bootappend-live "boot=live components hostname=nexus-os username=nexus locales=es_ES.UTF-8 keyboard-layouts=latam"
+            --bootappend-live "boot=live components hostname=nexus-os username=nexus locales=es_ES.UTF-8 keyboard-layouts=latam console=tty0 console=ttyS0,115200n8"
 
           mkdir -p config/package-lists config/hooks/normal config/includes.chroot/etc/skel/Desktop
           cat > config/package-lists/nexus.list.chroot <<'LIST'
@@ -115,3 +119,16 @@ jobs:
             NEXUS-OS-10-amd64.iso
             SHA256SUMS
           compression-level: 0
+
+      - name: Instalar QEMU
+        run: |
+          apt-get update
+          apt-get install -y qemu-system-x86 ovmf
+
+      - name: Probar arranque (BIOS)
+        shell: bash
+        run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso bios 1800
+
+      - name: Probar arranque (UEFI)
+        shell: bash
+        run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso uefi 1800

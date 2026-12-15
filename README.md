@@ -44,6 +44,21 @@ sha256sum -c SHA256SUMS
 - No cambies el firmware del Chromebook ni instales en él hasta que la ISO arranque en la máquina virtual.
 - Quitar ChromeOS borra los archivos del equipo, y un fallo de firmware puede dejarlo inservible.
 
+## Prueba de arranque automática
+
+Después de construir la ISO, el flujo de trabajo la arranca en QEMU dos veces: una con firmware BIOS y otra con UEFI (OVMF). Lo hace `scripts/boot-test.sh`.
+
+```
+bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso bios 1800
+bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso uefi 1800
+```
+
+Cada prueba lee la consola serie y comprueba cuatro etapas: kernel, initramfs, systemd y sesión gráfica. La ejecución falla si no arranca el kernel, si aparece un kernel panic o si no se llega al espacio de usuario. Si se llega a systemd pero no a la sesión gráfica dentro del tiempo de espera, deja un aviso y no marca la ejecución en rojo.
+
+Para poder leer la consola serie, la ISO se construye con `console=tty0 console=ttyS0,115200n8` en los parámetros de arranque. En un equipo sin puerto serie no cambia nada visible.
+
+Los runners de GitHub no tienen KVM, así que QEMU emula el procesador por software: el arranque es lento y no se parece a la velocidad de un equipo real.
+
 ## Última construcción
 
 | Dato | Valor |
@@ -60,7 +75,7 @@ Esta construcción generó la imagen y pasó la comprobación de tamaño del flu
 ## Pendiente
 
 - [x] Primera ISO construida
-- [ ] Arranque comprobado en máquina virtual
+- [ ] Arranque comprobado en una máquina virtual propia (la prueba con QEMU no cuenta como prueba en hardware)
 - [ ] Escritorio NEXUS propio (hoy es XFCE sin personalizar)
 - [ ] Instalación comprobada con Calamares
 - [ ] Wi-Fi, Bluetooth, sonido y suspensión comprobados en hardware real
@@ -71,6 +86,7 @@ Esta construcción generó la imagen y pasó la comprobación de tamaño del flu
 ## Archivos
 
 ```
-.github/workflows/build.yml   construcción de la ISO en GitHub Actions
+.github/workflows/build.yml   construcción de la ISO y pruebas de arranque
+scripts/boot-test.sh          arranque de la ISO en QEMU (BIOS y UEFI)
 README.md                     este documento
 ```
