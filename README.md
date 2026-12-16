@@ -54,13 +54,13 @@ El flujo de trabajo hace cuatro comprobaciones sobre la ISO recién construida.
 
 **3. Arranque del sistema** (`scripts/boot-test.sh ... directo`): extrae `/live/vmlinuz` e `/live/initrd.img` de la ISO, los arranca en QEMU con el CD de la ISO conectado y parámetros de consola serie controlados por la prueba. Usa `-vga none -device virtio-vga` para que el kernel tenga KMS (`virtio_gpu`) y Xorg pueda arrancar. Esta prueba es obligatoria: falla si no arranca el kernel, si live-boot no encuentra el sistema de archivos, si hay un kernel panic o si no se llega a systemd. Si llega a systemd pero no a la sesión gráfica dentro del tiempo de espera, deja un aviso y no marca la ejecución en rojo.
 
-**4. Arranque por firmware** (modos `bios` y `uefi`): arranca la ISO como CD con firmware BIOS y con UEFI (OVMF). Son diagnósticos y no hacen fallar la ejecución. Ambos llegan hoy al kernel y a systemd sin que nadie pulse una tecla (ver "Última construcción").
+**4. Arranque por firmware** (modos `bios` y `uefi`): arranca la ISO como CD con firmware BIOS y con UEFI (OVMF), sin inyectar ninguna tecla, y usan la misma tarjeta emulada que la prueba gráfica (`-vga none -device virtio-vga`) para que el veredicto sea comparable. Son diagnósticos y no hacen fallar la ejecución. Hoy dan kernel, systemd y sesión gráfica en los dos (ver "Última construcción").
 
 ### Cómo se comprueba la sesión gráfica
 
 Los mensajes de estado de systemd en la consola serie se quedan en `Starting lightdm.service` y no muestran el desenlace, así que la prueba no se fía del texto de la consola. Cuando la línea de comandos del kernel incluye `nexus.diag`, la ISO arranca `nexus-diag.service`, que a los 90 segundos escribe en la consola serie el estado real de LightDM, los procesos Xorg, `lightdm-gtk-greeter`, `xfce4-session` y `xfwm4`, los trabajos pendientes de systemd y los registros de LightDM y de Xorg. La prueba da la sesión gráfica por buena cuando LightDM está `active` y Xorg corre.
 
-En esa unidad no se ejecuta nada si el kernel no trae `nexus.diag`, así que un arranque normal de la ISO no escribe nada de esto.
+En esa unidad no se ejecuta nada si el kernel no trae `nexus.diag`. La ISO construida sí lo lleva en su entrada de arranque por defecto (lo añade el mismo gancho binario que pone los tiempos de espera), para que los arranques por firmware puedan informar igual. El guion no escribe nada si el sistema no tiene `/dev/ttyS0`, así que en un equipo sin puerto serie no ensucia la pantalla.
 
 ```
 bash scripts/iso-check.sh NEXUS-OS-10-amd64.iso
@@ -77,15 +77,15 @@ Los runners de GitHub no tienen KVM, así que QEMU emula el procesador por softw
 | Dato | Valor |
 | --- | --- |
 | Fecha | 2026-12-15 |
-| Ejecución | [49717718404](https://github.com/luidxc3dsc962/nexus-os/actions/runs/49717718404) |
+| Ejecución | [49721899614](https://github.com/luidxc3dsc962/nexus-os/actions/runs/49721899614) |
 | Resultado | en verde |
 | Archivo | `NEXUS-OS-10-amd64.iso` (`live-image-amd64.hybrid.iso`) |
 | Tamaño | 1.613.086.720 bytes (1,6 GB) |
-| SHA256 | `9664cbd63e29f6ce03e0a8f800e8f715dc9612de065872fcc2fa9adf96b7e776` |
+| SHA256 | `67700b453aecca7f1221395628fdd59de5cddca98c2ce2c80497cdf200e1e121` |
 | Escritorio dentro de la ISO | 0 esenciales que faltan, 0 avisos |
 | Arranque del sistema | kernel a los 5 s, systemd a los 15 s y sesión gráfica sí |
-| Arranque por firmware BIOS | kernel a los 20 s y systemd a los 33 s, sin pulsar teclas |
-| Arranque por firmware UEFI | kernel a los 20 s y systemd a los 25 s, sin pulsar teclas |
+| Arranque por firmware BIOS | kernel, systemd y sesión gráfica, sin pulsar teclas |
+| Arranque por firmware UEFI | kernel, systemd y sesión gráfica, sin pulsar teclas |
 | Menús de arranque en la ISO | `timeout 100` (isolinux) y `set timeout=10` (grub) |
 
 Evidencia de la sesión gráfica en esa ejecución: `lightdm=active xorg=si greeter=no sesion=si xfwm=si`. No aparece el greeter porque la imagen Live entra directamente con el usuario `nexus`. El kernel inicializa `virtio_gpu` y su framebuffer (`fb0`), y Xorg corre en `:0` sobre `vt7`.
@@ -101,9 +101,22 @@ Con esa configuración el cargador se quedaba parado en el menú y nunca cedía 
 
 La corrección es un gancho binario de live-build, `config/hooks/normal/9001-nexus-arranque-auto.hook.binary`, que antes de crear la ISO pone `timeout 100` en el menú de isolinux y `set timeout=10` en el de grub. Es defensivo: si el archivo no existe o ya tiene una espera, no toca nada. `iso-check.sh` lee la ISO ya construida y confirma que la espera está dentro: `isolinux.cfg:4:timeout 100` y `set timeout=10`.
 
-En esa misma ejecución los dos diagnósticos de firmware arrancan solos, sin ninguna tecla (`no se envía ninguna tecla (PULSAR=0)`): BIOS llega al kernel a los 20 s y a systemd a los 33 s; UEFI llega al kernel a los 20 s y a systemd a los 25 s. En los dos el registro muestra `Starting lightdm.service`.
+En la ejecución 49717718404 los dos diagnósticos de firmware arrancaron solos, sin ninguna tecla (`no se envía ninguna tecla (PULSAR=0)`): BIOS llegó al kernel a los 20 s y a systemd a los 33 s; UEFI llegó al kernel a los 20 s y a systemd a los 25 s.
 
-Lo que todavía no está afirmado: la sesión gráfica bajo firmware. `grafico: no` en esos modos no indica un fallo, sino que la unidad `nexus-diag` no se ejecuta porque la línea de comandos de la ISO no lleva `nexus.diag`; sin ese marcador la prueba no puede confirmar LightDM activo ni Xorg. Además esos modos siguen usando la tarjeta VGA por defecto (`bochs-drm`), no `virtio-vga`. La comprobación gráfica obligatoria sigue siendo el modo `directo`, que está en verde.
+### Sesión gráfica bajo firmware
+
+En esa ruta faltaba el diagnóstico: la línea de comandos de la ISO no llevaba `nexus.diag`, así que la prueba no podía confirmar LightDM ni Xorg, y además esos modos usaban la VGA por defecto (`bochs-drm`) en vez de `virtio-vga`.
+
+Los dos cambios están en el gancho binario y en `scripts/boot-test.sh`: la ISO lleva `nexus.diag` en su entrada de arranque por defecto (solo en las entradas que ya piden consola serie; la entrada `failsafe` no se toca) y los modos `bios` y `uefi` piden `-vga none -device virtio-vga`.
+
+Resultado en la ejecución 49721899614, en los dos modos y sin pulsar teclas:
+
+| Modo | kernel | systemd | gráfico | diagnóstico del sistema |
+| --- | --- | --- | --- | --- |
+| BIOS | sí | sí | sí | `lightdm=active xorg=si` |
+| UEFI | sí | sí | sí | `lightdm=active xorg=si greeter=no sesion=si xfwm=si` |
+
+En BIOS faltan las últimas líneas del diagnóstico (`greeter`, `sesion`, `xfwm`) porque la prueba corta en cuanto ve LightDM activo y Xorg corriendo, y el resto de la salida del guion se queda sin escribir. No es un fallo del arranque: el criterio de la sesión gráfica es justo `lightdm=active` y `xorg=si`. La comprobación gráfica obligatoria sigue siendo el modo `directo`, que está en verde.
 
 ## Pendiente
 
@@ -111,7 +124,7 @@ Lo que todavía no está afirmado: la sesión gráfica bajo firmware. `grafico: 
 - [ ] Arranque comprobado en una máquina virtual propia (la prueba con QEMU no cuenta como prueba en hardware)
 - [x] Sesión gráfica en QEMU: LightDM activo y Xorg corriendo con `virtio-vga`
 - [x] Arranque por firmware BIOS y UEFI hasta el espacio de usuario, sin pulsar teclas (QEMU)
-- [ ] Sesión gráfica bajo firmware: `nexus.diag` no llega en ese arranque y la tarjeta emulada no es `virtio-vga`, así que no hay evidencia de LightDM activo ni de Xorg por esa ruta
+- [x] Sesión gráfica bajo firmware BIOS y UEFI: LightDM activo y Xorg corriendo (QEMU, con `virtio-vga`)
 - [ ] Escritorio NEXUS propio (hoy es XFCE sin personalizar)
 - [ ] Instalación comprobada con Calamares
 - [ ] Wi-Fi, Bluetooth, sonido y suspensión comprobados en hardware real
