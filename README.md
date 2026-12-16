@@ -77,15 +77,15 @@ Los runners de GitHub no tienen KVM, así que QEMU emula el procesador por softw
 | Dato | Valor |
 | --- | --- |
 | Fecha | 2026-12-15 |
-| Ejecución | [49721899614](https://github.com/luidxc3dsc962/nexus-os/actions/runs/49721899614) |
+| Ejecución | [49727760474](https://github.com/luidxc3dsc962/nexus-os/actions/runs/49727760474) |
 | Resultado | en verde |
 | Archivo | `NEXUS-OS-10-amd64.iso` (`live-image-amd64.hybrid.iso`) |
 | Tamaño | 1.613.086.720 bytes (1,6 GB) |
-| SHA256 | `67700b453aecca7f1221395628fdd59de5cddca98c2ce2c80497cdf200e1e121` |
+| SHA256 | `d9cda0d5ae9607bcda133cb9d5000952444411b68d21ef4e2fadf141af32e1b9` |
 | Escritorio dentro de la ISO | 0 esenciales que faltan, 0 avisos |
 | Arranque del sistema | kernel a los 5 s, systemd a los 15 s y sesión gráfica sí |
-| Arranque por firmware BIOS | kernel, systemd y sesión gráfica, sin pulsar teclas |
-| Arranque por firmware UEFI | kernel, systemd y sesión gráfica, sin pulsar teclas |
+| Arranque por firmware BIOS | kernel, systemd y sesión gráfica completos, sin pulsar teclas |
+| Arranque por firmware UEFI | kernel, systemd y sesión gráfica completos, sin pulsar teclas |
 | Menús de arranque en la ISO | `timeout 100` (isolinux) y `set timeout=10` (grub) |
 
 Evidencia de la sesión gráfica en esa ejecución: `lightdm=active xorg=si greeter=no sesion=si xfwm=si`. No aparece el greeter porque la imagen Live entra directamente con el usuario `nexus`. El kernel inicializa `virtio_gpu` y su framebuffer (`fb0`), y Xorg corre en `:0` sobre `vt7`.
@@ -109,28 +109,31 @@ En esa ruta faltaba el diagnóstico: la línea de comandos de la ISO no llevaba 
 
 Los dos cambios están en el gancho binario y en `scripts/boot-test.sh`: la ISO lleva `nexus.diag` en su entrada de arranque por defecto (solo en las entradas que ya piden consola serie; la entrada `failsafe` no se toca) y los modos `bios` y `uefi` piden `-vga none -device virtio-vga`.
 
-Resultado en la ejecución 49721899614, en los dos modos y sin pulsar teclas:
+Resultado en la ejecución 49727760474, en los tres modos y sin pulsar teclas:
 
 | Modo | kernel | systemd | gráfico | diagnóstico del sistema |
 | --- | --- | --- | --- | --- |
-| BIOS | sí | sí | sí | `lightdm=active xorg=si` |
+| directo | sí | sí | sí | `lightdm=active xorg=si greeter=no sesion=si xfwm=si` |
+| BIOS | sí | sí | sí | `lightdm=active xorg=si greeter=no sesion=si xfwm=si` |
 | UEFI | sí | sí | sí | `lightdm=active xorg=si greeter=no sesion=si xfwm=si` |
 
-En BIOS faltan las últimas líneas del diagnóstico (`greeter`, `sesion`, `xfwm`) porque la prueba corta en cuanto ve LightDM activo y Xorg corriendo, y el resto de la salida del guion se queda sin escribir. No es un fallo del arranque: el criterio de la sesión gráfica es justo `lightdm=active` y `xorg=si`. La comprobación gráfica obligatoria sigue siendo el modo `directo`, que está en verde.
+Antes de esa ejecución, en BIOS y en el modo directo faltaban las últimas líneas del diagnóstico (`greeter`, `sesion`, `xfwm`) porque la prueba cortaba en cuanto veía LightDM activo y Xorg, y el resto de la salida se quedaba sin escribir. Ahora la prueba espera 8 s antes de apagar QEMU y las tres rutas dan el diagnóstico completo. La comprobación gráfica obligatoria sigue siendo el modo `directo`.
 
-## Pendiente
+## Objetivos
 
-- [x] Primera ISO construida
-- [ ] Arranque comprobado en una máquina virtual propia (la prueba con QEMU no cuenta como prueba en hardware)
-- [x] Sesión gráfica en QEMU: LightDM activo y Xorg corriendo con `virtio-vga`
-- [x] Arranque por firmware BIOS y UEFI hasta el espacio de usuario, sin pulsar teclas (QEMU)
-- [x] Sesión gráfica bajo firmware BIOS y UEFI: LightDM activo y Xorg corriendo (QEMU, con `virtio-vga`)
-- [ ] Escritorio NEXUS propio (hoy es XFCE sin personalizar)
-- [ ] Instalación comprobada con Calamares
-- [ ] Wi-Fi, Bluetooth, sonido y suspensión comprobados en hardware real
-- [ ] Prueba en el Dell Chromebook (solo con firmware alternativo y sin datos que importen)
-- [ ] Actualizaciones del sistema
-- [ ] Soporte ARM64
+| Objetivo | Estado | Evidencia o motivo |
+| --- | --- | --- |
+| Primera ISO construida | hecho | artefacto `NEXUS-OS-10` de cada ejecución |
+| Sesión gráfica en QEMU con `virtio-vga` | hecho | modo `directo`: `lightdm=active xorg=si` |
+| Arranque por firmware BIOS y UEFI sin pulsar teclas | hecho | modos `bios` y `uefi`: kernel y systemd |
+| Sesión gráfica bajo firmware BIOS y UEFI | hecho | modos `bios` y `uefi`: `lightdm=active xorg=si greeter=no sesion=si xfwm=si` |
+| Arranque en una máquina virtual propia | pendiente | la prueba con QEMU no cuenta como prueba en hardware |
+| Escritorio NEXUS propio | pendiente | hoy es XFCE sin personalizar |
+| Instalación comprobada con Calamares | pendiente | sin prueba de instalación desatendida |
+| Wi-Fi, Bluetooth, sonido y suspensión en hardware real | pendiente | hace falta un equipo físico |
+| Prueba en el Dell Chromebook | pendiente | solo con firmware alternativo y sin datos que importen |
+| Actualizaciones del sistema | pendiente | falta definir qué se comprueba y cómo |
+| Soporte ARM64 | pendiente | hace falta otra construcción completa |
 
 ## Archivos
 
