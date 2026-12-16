@@ -275,3 +275,9 @@ jobs:
         env:
           SIN_SALIDA: '150'
         run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso uefi 240
+
+      - name: Comprobar actualizaciones dentro de la ISO
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: bash scripts/iso-update-check.sh NEXUS-OS-10-amd64.iso

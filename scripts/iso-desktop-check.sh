@@ -87,6 +87,21 @@ for paquete in libgl1-mesa-dri fonts-dejavu-core; do
 done
 
 echo ""
+echo "--- instalador (solo presencia) ---"
+for paquete in calamares calamares-settings-debian; do
+  if tiene_paquete "$paquete"; then
+    echo "ok      paquete $paquete"
+  else
+    echo "AVISO   paquete $paquete (instalador)"
+  fi
+done
+if tiene_ruta "usr/bin/calamares"; then
+  echo "ok      binario calamares"
+else
+  echo "AVISO   sin usr/bin/calamares"
+fi
+
+echo ""
 echo "--- archivos del escritorio ---"
 falta_ruta "usr/sbin/lightdm" "binario de LightDM" || fallos=$((fallos + 1))
 falta_ruta "etc/lightdm/lightdm.conf" "configuración de LightDM" || fallos=$((fallos + 1))
