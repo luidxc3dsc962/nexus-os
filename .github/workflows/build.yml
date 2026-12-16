@@ -190,7 +190,7 @@ jobs:
       - name: Instalar QEMU
         run: |
           apt-get update
-          apt-get install -y qemu-system-x86 ovmf
+          apt-get install -y qemu-system-x86 ovmf socat
 
       - name: Probar arranque del sistema (kernel de la ISO)
         shell: bash

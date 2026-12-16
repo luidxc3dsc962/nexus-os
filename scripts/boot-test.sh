@@ -32,6 +32,8 @@ command -v qemu-system-x86_64 >/dev/null 2>&1 || echo_error "falta qemu-system-x
 WORK="$(mktemp -d)"
 LOG="$WORK/serial.log"
 QEMU_OUT="$WORK/qemu.out"
+MON="$WORK/monitor.sock"
+VGA="$WORK/vga.bin"
 : > "$LOG"
 
 COMUNES=(
@@ -42,7 +44,6 @@ COMUNES=(
   -cdrom "$ISO"
   -display none
   -serial "file:$LOG"
-  -monitor none
   -no-reboot
   -net none
 )
@@ -58,7 +59,7 @@ if [ "$MODE" = "directo" ]; then
     echo_error "no pude extraer /live/vmlinuz e /live/initrd.img de la ISO"
   fi
   [ -s "$KERNEL" ] && [ -s "$INITRD" ] || echo_error "kernel o initrd vacíos dentro de la ISO"
-  ARGS=(-machine pc "${COMUNES[@]}" -vga none -device virtio-vga -kernel "$KERNEL" -initrd "$INITRD" -append "$APPEND")
+  ARGS=(-machine pc "${COMUNES[@]}" -monitor none -vga none -device virtio-vga -kernel "$KERNEL" -initrd "$INITRD" -append "$APPEND")
   # La tarjeta emulada debe dar KMS a Xorg; virtio-vga lo hace, la VGA por
   # defecto no. Avisamos si este QEMU no la conoce.
   if qemu-system-x86_64 -device help 2>&1 | grep -qw "virtio-vga"; then
@@ -72,7 +73,7 @@ elif [ "$MODE" = "uefi" ]; then
     if [ -f "$candidato" ]; then CODE="$candidato"; break; fi
   done
   [ -n "$CODE" ] || echo_error "no encuentro el firmware OVMF (paquete ovmf)"
-  ARGS=(-machine q35 "${COMUNES[@]}" -boot d -drive "if=pflash,format=raw,readonly=on,file=$CODE")
+  ARGS=(-machine q35 "${COMUNES[@]}" -boot d -monitor "unix:$MON,server=on,wait=off" -drive "if=pflash,format=raw,readonly=on,file=$CODE")
   for vars in /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd; do
     if [ -f "$vars" ]; then
       cp "$vars" "$WORK/OVMF_VARS.fd"
@@ -81,7 +82,7 @@ elif [ "$MODE" = "uefi" ]; then
     fi
   done
 else
-  ARGS=(-machine pc "${COMUNES[@]}" -boot d)
+  ARGS=(-machine pc "${COMUNES[@]}" -boot d -monitor "unix:$MON,server=on,wait=off")
 fi
 
 echo "Arrancando $ISO en QEMU (modo $MODE, sin KVM, límite ${TIMEOUT}s)"
@@ -182,6 +183,35 @@ trap - EXIT
 
 estado_de() { if [ "$1" -eq 1 ]; then echo "sí"; else echo "no"; fi; }
 
+# Guarda la memoria de texto de la tarjeta VGA (0xb8000) y la traduce a texto.
+# En los modos con firmware sirve para ver qué cargador se ejecutó y qué dijo,
+# aunque no escriba nada en la consola serie.
+volcar_pantalla_texto() {
+  if [ ! -s "$VGA" ]; then
+    echo "(no se pudo guardar la memoria de vídeo)"
+    return
+  fi
+  od -An -v -tu1 "$VGA" | tr -s ' ' '\n' | grep -v '^$' | awk '
+    { b[NR-1]=$1 }
+    END {
+      lineas=0
+      for (r=0; r<25; r++) {
+        linea=""
+        for (c=0; c<80; c++) {
+          v=b[r*160 + c*2]
+          if (v>=32 && v<127) linea=linea sprintf("%c", v); else linea=linea " "
+        }
+        sub(/[ ]+$/, "", linea)
+        if (linea != "") { print linea; lineas++ }
+      }
+      if (lineas==0) print "(pantalla de texto vacía)"
+    }'
+}
+
+if [ -S "$MON" ] && command -v socat >/dev/null 2>&1; then
+  printf 'pmemsave 0xb8000 4096 %s\n' "$VGA" | timeout 15 socat - "UNIX-CONNECT:$MON" >/dev/null 2>&1 || true
+fi
+
 echo "--- etapas detectadas (modo $MODE) ---"
 echo "kernel:    $(estado_de "$got_kernel")"
 echo "initramfs: $(estado_de "$got_initramfs")"
@@ -195,6 +225,11 @@ if [ -s "$LOG" ]; then
   tail -n 30 "$LOG"
 else
   echo "--- la consola serie no recibió nada ---"
+fi
+
+if [ "$MODE" != "directo" ]; then
+  echo "--- pantalla de texto de la tarjeta de vídeo ---"
+  volcar_pantalla_texto
 fi
 
 if [ "$got_grafico" -eq 0 ] && [ -s "$LOG" ]; then

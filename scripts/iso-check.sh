@@ -48,6 +48,25 @@ done
 echo "--- líneas de arranque encontradas ---"
 if [ -n "$LINEAS" ]; then printf '%s\n' "$LINEAS"; else echo "(no se pudieron leer las configuraciones de arranque)"; fi
 
+echo "--- consola serie en cada cargador ---"
+SIN_CONSOLA=0
+for cfg in /isolinux/isolinux.cfg /boot/grub/grub.cfg; do
+  destino="$TMPD/$(echo "$cfg" | tr '/' '_')"
+  if [ ! -f "$destino" ]; then
+    echo "$cfg: no encontrado en la ISO"
+    SIN_CONSOLA=$((SIN_CONSOLA + 1))
+    continue
+  fi
+  n_consola=$(grep -ac 'console=ttyS0' "$destino" || true)
+  n_entradas=$(grep -acE '^[[:space:]]*(append|linux)' "$destino" || true)
+  n_serial=$(grep -aciE '^[[:space:]]*(serial|terminal_output|terminal_input)' "$destino" || true)
+  echo "$cfg: $n_entradas entradas de arranque, $n_consola con console=ttyS0, $n_serial directivas de terminal serie"
+  if [ "$n_entradas" -gt 0 ] && [ "$n_consola" -eq 0 ]; then
+    SIN_CONSOLA=$((SIN_CONSOLA + 1))
+  fi
+done
+echo "cargadores sin console=ttyS0 en sus entradas: $SIN_CONSOLA"
+
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
     echo "### Estructura de arranque de la ISO"
@@ -63,6 +82,10 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
       echo '```'
       printf '%s\n' "$LINEAS"
       echo '```'
+      echo ""
+    fi
+    if [ "${SIN_CONSOLA:-0}" -gt 0 ]; then
+      echo "Cargadores sin \`console=ttyS0\` en sus entradas: ${SIN_CONSOLA}."
       echo ""
     fi
   } >> "$GITHUB_STEP_SUMMARY"
