@@ -18,6 +18,7 @@ ISO="${1:-}"
 MODE="${2:-bios}"
 TIMEOUT="${3:-1800}"
 WAIT_GREETER="${WAIT_GREETER:-600}"
+SIN_SALIDA="${SIN_SALIDA:-300}"
 
 if [ -z "$ISO" ] || [ ! -f "$ISO" ]; then
   echo "FALLO: no encuentro la ISO indicada: ${ISO:-<vacío>}" >&2
@@ -34,8 +35,11 @@ LOG="$WORK/serial.log"
 QEMU_OUT="$WORK/qemu.out"
 : > "$LOG"
 
+MACHINE="pc"
+if [ "$MODE" = "uefi" ]; then MACHINE="q35"; fi
+
 ARGS=(
-  -machine q35
+  -machine "$MACHINE"
   -accel tcg,thread=multi
   -cpu max
   -smp 2
@@ -85,6 +89,10 @@ got_grafico=0
 got_panic=0
 motivo=""
 
+inicio=$(date +%s)
+avisado_kernel=0
+avisado_systemd=0
+
 greeter_deadline=0
 deadline=$(( $(date +%s) + TIMEOUT ))
 
@@ -94,9 +102,19 @@ while :; do
     break
   fi
 
-  grep -qa 'Linux version' "$LOG" && got_kernel=1
+  if [ "$got_kernel" -eq 0 ] && grep -qa 'Linux version' "$LOG"; then
+    got_kernel=1
+    if [ "$avisado_kernel" -eq 0 ]; then
+      echo "etapa: kernel arrancado a los $(( $(date +%s) - inicio ))s"; avisado_kernel=1
+    fi
+  fi
   grep -qa 'Run /init as init process' "$LOG" && got_initramfs=1
-  grep -qa 'systemd\[1\]' "$LOG" && got_systemd=1
+  if [ "$got_systemd" -eq 0 ] && grep -qa 'systemd\[1\]' "$LOG"; then
+    got_systemd=1
+    if [ "$avisado_systemd" -eq 0 ]; then
+      echo "etapa: systemd a los $(( $(date +%s) - inicio ))s"; avisado_systemd=1
+    fi
+  fi
   if grep -qaEi 'lightdm|Reached target graphical' "$LOG"; then got_grafico=1; fi
   if grep -qa 'Kernel panic' "$LOG"; then got_panic=1; motivo="kernel panic"; break; fi
 
@@ -106,6 +124,10 @@ while :; do
   fi
 
   ahora=$(date +%s)
+  if [ "$got_kernel" -eq 0 ] && [ "$(( ahora - inicio ))" -ge "$SIN_SALIDA" ]; then
+    motivo="sin salida de kernel en consola serie tras ${SIN_SALIDA}s"
+    break
+  fi
   if [ "$got_systemd" -eq 1 ] && [ "$greeter_deadline" -eq 0 ]; then
     greeter_deadline=$(( ahora + WAIT_GREETER ))
   fi

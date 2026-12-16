@@ -120,6 +120,10 @@ jobs:
             SHA256SUMS
           compression-level: 0
 
+      - name: Comprobar estructura de arranque de la ISO
+        shell: bash
+        run: bash scripts/iso-check.sh NEXUS-OS-10-amd64.iso
+
       - name: Instalar QEMU
         run: |
           apt-get update
@@ -127,8 +131,13 @@ jobs:
 
       - name: Probar arranque (BIOS)
         shell: bash
-        run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso bios 1800
+        env:
+          SIN_SALIDA: '300'
+        run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso bios 1200
 
       - name: Probar arranque (UEFI)
+        if: always()
         shell: bash
-        run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso uefi 1800
+        env:
+          SIN_SALIDA: '300'
+        run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso uefi 1500
