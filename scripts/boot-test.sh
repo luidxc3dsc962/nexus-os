@@ -170,6 +170,7 @@ ver_diag() {
 
 inicio=$(date +%s)
 greeter_deadline=0
+fin_graf=0
 deadline=$(( inicio + TIMEOUT ))
 
 while :; do
@@ -203,8 +204,17 @@ while :; do
   if grep -qa 'Unable to find a medium' "$LOG"; then sin_medio=1; motivo="live-boot no encontró el sistema de archivos"; break; fi
 
   if [ "$got_grafico" -eq 1 ]; then
-    motivo="sesión gráfica detectada"
-    break
+    # El diagnóstico escribe muchas líneas seguidas; si se apaga QEMU en el
+    # mismo instante se pierden las últimas. Se deja un margen corto.
+    ahora_graf=$(date +%s)
+    if [ "$fin_graf" -eq 0 ]; then
+      fin_graf=$(( ahora_graf + 8 ))
+      echo "sesión gráfica vista; 8s de margen para que el diagnóstico termine de escribir"
+    fi
+    if [ "$ahora_graf" -ge "$fin_graf" ]; then
+      motivo="sesión gráfica detectada"
+      break
+    fi
   fi
 
   ahora=$(date +%s)
