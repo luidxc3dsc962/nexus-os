@@ -52,7 +52,9 @@ El flujo de trabajo hace tres comprobaciones sobre la ISO recién construida.
 
 **2. Arranque del sistema** (`scripts/boot-test.sh ... directo`): extrae `/live/vmlinuz` e `/live/initrd.img` de la ISO, los arranca en QEMU con el CD de la ISO conectado y parámetros de consola serie controlados por la prueba. Esta prueba es obligatoria: falla si no arranca el kernel, si live-boot no encuentra el sistema de archivos, si hay un kernel panic o si no se llega a systemd. Si llega a systemd pero no a la sesión gráfica dentro del tiempo de espera, deja un aviso y no marca la ejecución en rojo.
 
-**3. Arranque por firmware** (modos `bios` y `uefi`): arranca la ISO como CD con firmware BIOS y con UEFI (OVMF). Son diagnósticos y no hacen fallar la ejecución. En las ejecuciones hechas hasta ahora, el firmware UEFI carga la imagen de arranque pero el kernel no escribe en la consola serie, así que esta ruta todavía no está verificada de extremo a extremo.
+**3. Arranque por firmware** (modos `bios` y `uefi`): arranca la ISO como CD con firmware BIOS y con UEFI (OVMF). Son diagnósticos y no hacen fallar la ejecución. En las ejecuciones hechas hasta ahora, el firmware UEFI carga la imagen de arranque y después no aparece nada en la consola serie, así que esta ruta no está verificada de extremo a extremo. La configuración de arranque de la ISO sí incluye `console=ttyS0,115200n8`, según imprime `iso-check.sh`.
+
+Sobre la sesión gráfica: en las pruebas hechas, el sistema llega a systemd en unos 25 segundos y no aparece ninguna línea de LightDM, Xorg ni del target gráfico. La causa probable es la tarjeta gráfica emulada, que no ofrece un controlador KMS a Xorg. Falta comprobarlo en una máquina virtual con otra tarjeta o en hardware real.
 
 ```
 bash scripts/iso-check.sh NEXUS-OS-10-amd64.iso
@@ -68,18 +70,20 @@ Los runners de GitHub no tienen KVM, así que QEMU emula el procesador por softw
 | Dato | Valor |
 | --- | --- |
 | Fecha | 2026-12-15 |
-| Ejecución | [49671701570](https://github.com/luidxc3dsc962/nexus-os/actions/runs/49671701570) |
+| Ejecución | [49685962237](https://github.com/luidxc3dsc962/nexus-os/actions/runs/49685962237) |
 | Resultado | en verde |
 | Archivo | `NEXUS-OS-10-amd64.iso` (`live-image-amd64.hybrid.iso`) |
 | Tamaño | 1.613.086.720 bytes (1,6 GB) |
-| SHA256 | `c0a65a6b4f49c72cb03961dd28214e02be642751fdf85bcbfe5750442db141c1` |
+| SHA256 | `9260cd69d84f32b4fc8913c798fdf55bfab5b166349735a4be038cded8c1ff4d` |
+| Arranque del sistema | kernel y systemd sí; sesión gráfica no |
 
-Esta construcción generó la imagen y pasó la comprobación de tamaño del flujo de trabajo. Que arranque sigue sin comprobar: no se ha iniciado en ninguna máquina virtual.
+Esta construcción generó la imagen, pasó la comprobación de tamaño y arrancó en QEMU hasta el espacio de usuario. LightDM no llegó a arrancar con la tarjeta gráfica emulada, así que la sesión de escritorio sigue sin verificarse.
 
 ## Pendiente
 
 - [x] Primera ISO construida
 - [ ] Arranque comprobado en una máquina virtual propia (la prueba con QEMU no cuenta como prueba en hardware)
+- [ ] Sesión gráfica en QEMU: LightDM no arranca con la tarjeta emulada
 - [ ] Escritorio NEXUS propio (hoy es XFCE sin personalizar)
 - [ ] Instalación comprobada con Calamares
 - [ ] Wi-Fi, Bluetooth, sonido y suspensión comprobados en hardware real
