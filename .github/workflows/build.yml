@@ -154,6 +154,55 @@ jobs:
           ln -sf /etc/systemd/system/nexus-diag.service /etc/systemd/system/multi-user.target.wants/nexus-diag.service
           HOOK
           chmod +x config/hooks/normal/9000-nexus.hook.chroot
+          cat > config/hooks/normal/9001-nexus-arranque-auto.hook.binary <<'HOOKAUTO'
+          #!/bin/sh
+          # Los menús de arranque vienen con espera infinita ("timeout 0" en
+          # isolinux y sin timeout en grub), así que la ISO solo arranca si
+          # alguien pulsa una tecla. Aquí se pone una espera corta para que
+          # BIOS y UEFI arranquen solos.
+          set -e
+          buscar() {
+            for base in . binary ../binary ../../binary; do
+              if [ -f "$base/$1" ]; then
+                printf '%s' "$base/$1"
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          ISO_CFG="$(buscar isolinux/isolinux.cfg || true)"
+          if [ -n "$ISO_CFG" ]; then
+            if grep -qiE '^[[:space:]]*timeout[[:space:]]+[1-9]' "$ISO_CFG"; then
+              echo "arranque-auto: isolinux ya tenía espera, sin cambios"
+            elif grep -qiE '^[[:space:]]*timeout' "$ISO_CFG"; then
+              sed -i 's/^[[:space:]]*timeout[[:space:]]\+.*$/timeout 100/I' "$ISO_CFG"
+              echo "arranque-auto: isolinux tiempo de espera ajustado en $ISO_CFG"
+            else
+              printf 'timeout 100\n' >> "$ISO_CFG"
+              echo "arranque-auto: isolinux tiempo de espera añadido en $ISO_CFG"
+            fi
+            grep -inE '^[[:space:]]*(timeout|prompt|default|include)' "$ISO_CFG" | sed 's/^/arranque-auto: /' || true
+          else
+            echo "arranque-auto: no se encontró isolinux/isolinux.cfg"
+          fi
+
+          GRUB_CFG="$(buscar boot/grub/grub.cfg || true)"
+          if [ -n "$GRUB_CFG" ]; then
+            if grep -qE '^[[:space:]]*set[[:space:]]+timeout' "$GRUB_CFG"; then
+              echo "arranque-auto: grub ya tenía espera, sin cambios"
+            else
+              printf 'set timeout=10\nset timeout_style=menu\n' > "$GRUB_CFG.nuevo"
+              cat "$GRUB_CFG" >> "$GRUB_CFG.nuevo"
+              mv "$GRUB_CFG.nuevo" "$GRUB_CFG"
+              echo "arranque-auto: grub tiempo de espera añadido en $GRUB_CFG"
+            fi
+            grep -nE '^[[:space:]]*set[[:space:]]+timeout' "$GRUB_CFG" | sed 's/^/arranque-auto: /' || true
+          else
+            echo "arranque-auto: no se encontró boot/grub/grub.cfg"
+          fi
+          HOOKAUTO
+          chmod +x config/hooks/normal/9001-nexus-arranque-auto.hook.binary
 
           echo "Your device. Your system. Your world." > config/includes.chroot/etc/skel/Desktop/Bienvenido.txt
 
@@ -204,7 +253,6 @@ jobs:
         shell: bash
         env:
           SIN_SALIDA: '150'
-          PULSAR: '1'
         run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso bios 240
 
       - name: Diagnóstico de arranque por firmware UEFI
@@ -213,5 +261,4 @@ jobs:
         shell: bash
         env:
           SIN_SALIDA: '150'
-          PULSAR: '1'
         run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso uefi 240
