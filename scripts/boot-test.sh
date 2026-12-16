@@ -110,7 +110,13 @@ consola_previa() { awk '/=== nexus-diag ===/{exit} {print}' "$LOG" 2>/dev/null; 
 # Evidencia desde dentro del sistema arrancado: nexus-diag.service escribe
 # líneas "NEXUS-DIAG clave=valor" en la consola serie cuando la prueba pasa
 # nexus.diag en la línea de comandos.
-ver_diag() { grep -ao "NEXUS-DIAG $1=[^ ]*" "$LOG" 2>/dev/null | tail -n 1 | cut -d= -f2-; }
+ver_diag() {
+  # La consola serie añade \r y colores; hay que limpiarlos antes de comparar.
+  tr -d '\r' < "$LOG" 2>/dev/null \
+    | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' \
+    | grep -ao "NEXUS-DIAG $1=[^[:space:]]*" \
+    | tail -n 1 | cut -d= -f2-
+}
 
 inicio=$(date +%s)
 greeter_deadline=0
