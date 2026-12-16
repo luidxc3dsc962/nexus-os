@@ -58,7 +58,7 @@ if [ "$MODE" = "directo" ]; then
     echo_error "no pude extraer /live/vmlinuz e /live/initrd.img de la ISO"
   fi
   [ -s "$KERNEL" ] && [ -s "$INITRD" ] || echo_error "kernel o initrd vacíos dentro de la ISO"
-  ARGS=(-machine pc "${COMUNES[@]}" -kernel "$KERNEL" -initrd "$INITRD" -append "$APPEND")
+  ARGS=(-machine pc "${COMUNES[@]}" -vga none -device virtio-vga -kernel "$KERNEL" -initrd "$INITRD" -append "$APPEND")
 elif [ "$MODE" = "uefi" ]; then
   CODE=""
   for candidato in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/ovmf/OVMF.fd; do
@@ -165,6 +165,11 @@ if [ -s "$LOG" ]; then
   tail -n 30 "$LOG"
 else
   echo "--- la consola serie no recibió nada ---"
+fi
+
+if [ "$got_grafico" -eq 0 ] && [ -s "$LOG" ]; then
+  echo "--- rastro de escritorio (lightdm, Xorg, drm) ---"
+  grep -aiE 'lightdm|xorg|modeset|glamor|drm|virtio_gpu' "$LOG" | tail -n 15 || true
 fi
 
 if [ -s "$QEMU_OUT" ]; then
