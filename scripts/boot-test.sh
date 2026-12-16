@@ -88,6 +88,13 @@ COMUNES=(
   -net none
 )
 
+# Los modos de firmware usan la misma tarjeta que la prueba gráfica ya
+# verificada, para que su veredicto gráfico sea comparable.
+GPU=(-vga none -device virtio-vga)
+if [ "$MODE" != "directo" ] && ! qemu-system-x86_64 -device help 2>&1 | grep -qw "virtio-vga"; then
+  echo "::warning::este QEMU no lista virtio-vga; los modos de firmware podrían no dar gráficos"
+fi
+
 if [ "$MODE" = "directo" ]; then
   command -v xorriso >/dev/null 2>&1 || echo_error "falta xorriso para extraer kernel e initrd"
   KERNEL="$WORK/vmlinuz"
@@ -113,7 +120,7 @@ elif [ "$MODE" = "uefi" ]; then
     if [ -f "$candidato" ]; then CODE="$candidato"; break; fi
   done
   [ -n "$CODE" ] || echo_error "no encuentro el firmware OVMF (paquete ovmf)"
-  ARGS=(-machine q35 "${COMUNES[@]}" -boot d -monitor "unix:$MON,server=on,wait=off" -drive "if=pflash,format=raw,readonly=on,file=$CODE")
+  ARGS=(-machine q35 "${COMUNES[@]}" -boot d -monitor "unix:$MON,server=on,wait=off" "${GPU[@]}" -drive "if=pflash,format=raw,readonly=on,file=$CODE")
   for vars in /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd; do
     if [ -f "$vars" ]; then
       cp "$vars" "$WORK/OVMF_VARS.fd"
@@ -122,7 +129,7 @@ elif [ "$MODE" = "uefi" ]; then
     fi
   done
 else
-  ARGS=(-machine pc "${COMUNES[@]}" -boot d -monitor "unix:$MON,server=on,wait=off")
+  ARGS=(-machine pc "${COMUNES[@]}" -boot d -monitor "unix:$MON,server=on,wait=off" "${GPU[@]}")
   echo "monitor: socat=$(command -v socat >/dev/null 2>&1 && echo sí || echo no)"
 fi
 

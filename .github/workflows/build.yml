@@ -96,6 +96,9 @@ jobs:
           cat > /usr/local/sbin/nexus-diag.sh <<'DIAG'
           #!/bin/sh
           # Diagnóstico que solo se ejecuta si el kernel trae nexus.diag.
+          # Sin puerto serie no escribe nada, para no ensuciar la pantalla de
+          # un equipo normal.
+          [ -c /dev/ttyS0 ] || exit 0
           hay_proceso() { for c in /proc/[0-9]*/comm; do n="$(cat "$c" 2>/dev/null)" || continue; case "$n" in "$1"*) return 0;; esac; done; return 1; }
           si_no() { if "$@" >/dev/null 2>&1; then echo si; else echo no; fi; }
           {
@@ -187,6 +190,15 @@ jobs:
             echo "arranque-auto: no se encontró isolinux/isolinux.cfg"
           fi
 
+          # El diagnóstico nexus.diag se activa en las entradas que ya piden
+          # consola serie, para que los arranques por firmware puedan informar
+          # del estado de LightDM y Xorg.
+          marcar_diag() {
+            [ -n "$1" ] || return 0
+            sed -i -E '/^[[:space:]]*(append|linux|linuxefi)[[:space:]]/ { /console=ttyS0/ { /nexus\.diag/! s/$/ nexus.diag/ } }' "$1"
+            grep -nE 'nexus\.diag' "$1" | sed 's/^/arranque-auto: diag /' | cut -c1-200 || true
+          }
+          marcar_diag "$(buscar isolinux/live.cfg || true)"
           GRUB_CFG="$(buscar boot/grub/grub.cfg || true)"
           if [ -n "$GRUB_CFG" ]; then
             if grep -qE '^[[:space:]]*set[[:space:]]+timeout' "$GRUB_CFG"; then
@@ -198,6 +210,7 @@ jobs:
               echo "arranque-auto: grub tiempo de espera añadido en $GRUB_CFG"
             fi
             grep -nE '^[[:space:]]*set[[:space:]]+timeout' "$GRUB_CFG" | sed 's/^/arranque-auto: /' || true
+            marcar_diag "$GRUB_CFG"
           else
             echo "arranque-auto: no se encontró boot/grub/grub.cfg"
           fi
