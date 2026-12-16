@@ -48,7 +48,10 @@ if [ ! -s "$LISTA" ]; then
 fi
 
 # Un paquete instalado deja su .list en /var/lib/dpkg/info.
-tiene_paquete() { grep -qF "var/lib/dpkg/info/$1.list" "$LISTA"; }
+tiene_paquete() {
+  # Los paquetes Multi-Arch dejan el archivo como paquete:amd64.list.
+  grep -qE "var/lib/dpkg/info/$1(:[^/]*)?\.list" "$LISTA"
+}
 # Presencia de una ruta cualquiera dentro de la ISO.
 tiene_ruta() { grep -qF "$1" "$LISTA"; }
 
@@ -96,6 +99,13 @@ if tiene_ruta "usr/lib/xorg/Xorg" || tiene_ruta "usr/bin/Xorg" || tiene_ruta "us
 else
   echo "FALTA   servidor Xorg"
   fallos=$((fallos + 1))
+fi
+
+if tiene_ruta "usr/bin/X"; then
+  echo "ok      enlace /usr/bin/X"
+else
+  echo "AVISO   sin /usr/bin/X: LightDM podría no poder lanzar el servidor X"
+  avisos=$((avisos + 1))
 fi
 
 if tiene_ruta "lib/systemd/system/lightdm.service"; then

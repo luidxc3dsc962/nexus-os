@@ -93,6 +93,47 @@ jobs:
             sed -i 's/^#[[:space:]]*\(es_ES\.UTF-8 UTF-8\)/\1/' /etc/locale.gen || true
             locale-gen || true
           fi
+          cat > /usr/local/sbin/nexus-diag.sh <<'DIAG'
+          #!/bin/sh
+          # Diagnóstico que solo se ejecuta si el kernel trae nexus.diag.
+          {
+          echo "=== nexus-diag ==="
+          echo "--- estado de lightdm ---"
+          systemctl --no-pager --full status lightdm.service 2>&1 | head -n 40
+          echo "--- trabajos pendientes de systemd ---"
+          systemctl --no-pager list-jobs 2>&1 | head -n 20
+          echo "--- estado del target grafico ---"
+          systemctl --no-pager --full status graphical.target 2>&1 | head -n 12
+          echo "--- binarios clave ---"
+          ls -l /usr/bin/X /usr/lib/xorg/Xorg /usr/sbin/lightdm /usr/bin/xfce4-session 2>&1
+          echo "--- journal de lightdm ---"
+          journalctl -b -u lightdm.service --no-pager -n 40 2>&1
+          echo "--- /var/log/lightdm/x-0.log ---"
+          tail -n 40 /var/log/lightdm/x-0.log 2>&1
+          echo "--- /var/log/lightdm/lightdm.log ---"
+          tail -n 40 /var/log/lightdm/lightdm.log 2>&1
+          echo "--- zocalos X11 ---"
+          ls -l /tmp/.X11-unix 2>&1
+          echo "--- fin nexus-diag ---"
+          } 2>&1 | tee /dev/ttyS0 >/dev/console
+          DIAG
+          chmod +x /usr/local/sbin/nexus-diag.sh
+
+          cat > /etc/systemd/system/nexus-diag.service <<'UNIT'
+          [Unit]
+          Description=Diagnostico NEXUS para pruebas automaticas
+          ConditionKernelCommandLine=nexus.diag
+
+          [Service]
+          Type=oneshot
+          ExecStartPre=/bin/sleep 90
+          ExecStart=/usr/local/sbin/nexus-diag.sh
+
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+          mkdir -p /etc/systemd/system/multi-user.target.wants
+          ln -sf /etc/systemd/system/nexus-diag.service /etc/systemd/system/multi-user.target.wants/nexus-diag.service
           HOOK
           chmod +x config/hooks/normal/9000-nexus.hook.chroot
 

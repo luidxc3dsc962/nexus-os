@@ -22,7 +22,7 @@ SIN_SALIDA="${SIN_SALIDA:-300}"
 
 GRAF_RE='Started .*lightdm|lightdm.*[Gg]reeter|Reached target .*[Gg]raphical|Xorg|xfwm4'
 
-APPEND="boot=live components hostname=nexus-os username=nexus console=tty0 console=ttyS0,115200n8"
+APPEND="boot=live components hostname=nexus-os username=nexus console=tty0 console=ttyS0,115200n8 nexus.diag"
 
 echo_error() { echo "FALLO: $*" >&2; exit 1; }
 
@@ -103,6 +103,10 @@ sin_medio=0
 motivo=""
 linea_graf=""
 
+# El bloque de diagnóstico lo escribe la propia prueba dentro del sistema
+# arrancado; no debe contar como prueba de sesión gráfica.
+consola_previa() { awk '/=== nexus-diag ===/{exit} {print}' "$LOG" 2>/dev/null; }
+
 inicio=$(date +%s)
 greeter_deadline=0
 deadline=$(( inicio + TIMEOUT ))
@@ -122,9 +126,9 @@ while :; do
     got_systemd=1
     echo "etapa: systemd a los $(( $(date +%s) - inicio ))s"
   fi
-  if [ "$got_grafico" -eq 0 ] && grep -qaE "$GRAF_RE" "$LOG"; then
+  if [ "$got_grafico" -eq 0 ] && consola_previa | grep -qaE "$GRAF_RE"; then
     got_grafico=1
-    linea_graf="$(grep -m1 -aE "$GRAF_RE" "$LOG" | tr -d '\r' | cut -c1-160)"
+    linea_graf="$(consola_previa | grep -m1 -aE "$GRAF_RE" | tr -d '\r' | cut -c1-160)"
   fi
   if grep -qa 'Kernel panic' "$LOG"; then got_panic=1; motivo="kernel panic"; break; fi
   if grep -qa 'Unable to find a medium' "$LOG"; then sin_medio=1; motivo="live-boot no encontró el sistema de archivos"; break; fi
@@ -179,6 +183,11 @@ if [ "$got_grafico" -eq 0 ] && [ -s "$LOG" ]; then
     echo "tarjeta virtio vista por el kernel: sí"
   else
     echo "tarjeta virtio vista por el kernel: no"
+  fi
+  if grep -aq '=== nexus-diag ===' "$LOG"; then
+    echo "--- diagnóstico del escritorio (desde el sistema arrancado) ---"
+    sed -n '/=== nexus-diag ===/,/--- fin nexus-diag ---/p' "$LOG" \
+      | sed 's/\x1b\[[0-9;]*m//g' | head -n 150
   fi
   echo "--- rastro de escritorio (lightdm, Xorg, drm) ---"
   rastro="$(grep -aiE 'lightdm|xorg|modeset|glamor|drm|virtio_gpu' "$LOG" | tail -n 15 || true)"
