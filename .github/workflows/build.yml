@@ -96,8 +96,15 @@ jobs:
           cat > /usr/local/sbin/nexus-diag.sh <<'DIAG'
           #!/bin/sh
           # Diagnóstico que solo se ejecuta si el kernel trae nexus.diag.
+          hay_proceso() { for c in /proc/[0-9]*/comm; do n="$(cat "$c" 2>/dev/null)" || continue; case "$n" in "$1"*) return 0;; esac; done; return 1; }
+          si_no() { if "$@" >/dev/null 2>&1; then echo si; else echo no; fi; }
           {
           echo "=== nexus-diag ==="
+          echo "NEXUS-DIAG lightdm=$(systemctl is-active lightdm.service 2>/dev/null)"
+          echo "NEXUS-DIAG xorg=$(si_no hay_proceso Xorg)"
+          echo "NEXUS-DIAG greeter=$(si_no hay_proceso lightdm-gtk-gre)"
+          echo "NEXUS-DIAG sesion=$(si_no hay_proceso xfce4-session)"
+          echo "NEXUS-DIAG xfwm=$(si_no hay_proceso xfwm4)"
           echo "--- estado de lightdm ---"
           systemctl --no-pager --full status lightdm.service 2>&1 | head -n 40
           echo "--- trabajos pendientes de systemd ---"
@@ -114,6 +121,17 @@ jobs:
           tail -n 40 /var/log/lightdm/lightdm.log 2>&1
           echo "--- zocalos X11 ---"
           ls -l /tmp/.X11-unix 2>&1
+          # Repetimos los marcadores por si LightDM tarda en arrancar en TCG.
+          i=0
+          while [ "$i" -lt 6 ]; do
+            echo "NEXUS-DIAG lightdm=$(systemctl is-active lightdm.service 2>/dev/null)"
+            echo "NEXUS-DIAG xorg=$(si_no hay_proceso Xorg)"
+            echo "NEXUS-DIAG greeter=$(si_no hay_proceso lightdm-gtk-gre)"
+            echo "NEXUS-DIAG sesion=$(si_no hay_proceso xfce4-session)"
+            echo "NEXUS-DIAG xfwm=$(si_no hay_proceso xfwm4)"
+            sleep 20
+            i=$((i + 1))
+          done
           echo "--- fin nexus-diag ---"
           } 2>&1 | tee /dev/ttyS0 >/dev/console
           DIAG

@@ -107,6 +107,11 @@ linea_graf=""
 # arrancado; no debe contar como prueba de sesión gráfica.
 consola_previa() { awk '/=== nexus-diag ===/{exit} {print}' "$LOG" 2>/dev/null; }
 
+# Evidencia desde dentro del sistema arrancado: nexus-diag.service escribe
+# líneas "NEXUS-DIAG clave=valor" en la consola serie cuando la prueba pasa
+# nexus.diag en la línea de comandos.
+ver_diag() { grep -ao "NEXUS-DIAG $1=[^ ]*" "$LOG" 2>/dev/null | tail -n 1 | cut -d= -f2-; }
+
 inicio=$(date +%s)
 greeter_deadline=0
 deadline=$(( inicio + TIMEOUT ))
@@ -129,6 +134,14 @@ while :; do
   if [ "$got_grafico" -eq 0 ] && consola_previa | grep -qaE "$GRAF_RE"; then
     got_grafico=1
     linea_graf="$(consola_previa | grep -m1 -aE "$GRAF_RE" | tr -d '\r' | cut -c1-160)"
+  fi
+  if [ "$got_grafico" -eq 0 ]; then
+    diag_lightdm="$(ver_diag lightdm)"
+    diag_xorg="$(ver_diag xorg)"
+    if [ "$diag_lightdm" = "active" ] && [ "$diag_xorg" = "si" ]; then
+      got_grafico=1
+      linea_graf="diagnóstico del sistema: lightdm=$diag_lightdm xorg=$diag_xorg greeter=$(ver_diag greeter) sesion=$(ver_diag sesion) xfwm=$(ver_diag xfwm)"
+    fi
   fi
   if grep -qa 'Kernel panic' "$LOG"; then got_panic=1; motivo="kernel panic"; break; fi
   if grep -qa 'Unable to find a medium' "$LOG"; then sin_medio=1; motivo="live-boot no encontró el sistema de archivos"; break; fi
