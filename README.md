@@ -46,7 +46,7 @@ sha256sum -c SHA256SUMS
 
 ## Pruebas automáticas de arranque
 
-El flujo de trabajo hace cuatro comprobaciones sobre la ISO recién construida.
+El flujo de trabajo hace cinco comprobaciones sobre la ISO recién construida.
 
 **1. Estructura de arranque** (`scripts/iso-check.sh`): lee el catálogo El Torito y confirma que existen imágenes de arranque BIOS y UEFI. También imprime las líneas `append`/`linux` de las configuraciones de arranque.
 
@@ -55,6 +55,8 @@ El flujo de trabajo hace cuatro comprobaciones sobre la ISO recién construida.
 **3. Arranque del sistema** (`scripts/boot-test.sh ... directo`): extrae `/live/vmlinuz` e `/live/initrd.img` de la ISO, los arranca en QEMU con el CD de la ISO conectado y parámetros de consola serie controlados por la prueba. Usa `-vga none -device virtio-vga` para que el kernel tenga KMS (`virtio_gpu`) y Xorg pueda arrancar. Esta prueba es obligatoria: falla si no arranca el kernel, si live-boot no encuentra el sistema de archivos, si hay un kernel panic o si no se llega a systemd. Si llega a systemd pero no a la sesión gráfica dentro del tiempo de espera, deja un aviso y no marca la ejecución en rojo.
 
 **4. Arranque por firmware** (modos `bios` y `uefi`): arranca la ISO como CD con firmware BIOS y con UEFI (OVMF), sin inyectar ninguna tecla, y usan la misma tarjeta emulada que la prueba gráfica (`-vga none -device virtio-vga`) para que el veredicto sea comparable. Son diagnósticos y no hacen fallar la ejecución. Hoy dan kernel, systemd y sesión gráfica en los dos (ver "Última construcción").
+
+**5. Actualizaciones dentro de la ISO** (`scripts/iso-update-check.sh`): extrae `/live/filesystem.squashfs`, entra en ese sistema de archivos y ejecuta `apt-get update` y una simulación de `apt-get upgrade`. Comprueba que la ISO trae fuentes de paquetes utilizables y que el sistema puede resolver una mejora, sin instalar nada. Es diagnóstico y no hace fallar la ejecución. No dice nada sobre actualizar un equipo real ya instalado.
 
 ### Cómo se comprueba la sesión gráfica
 
@@ -77,15 +79,17 @@ Los runners de GitHub no tienen KVM, así que QEMU emula el procesador por softw
 | Dato | Valor |
 | --- | --- |
 | Fecha | 2026-12-15 |
-| Ejecución | [49727760474](https://github.com/luidxc3dsc962/nexus-os/actions/runs/49727760474) |
+| Ejecución | [49793166982](https://github.com/luidxc3dsc962/nexus-os/actions/runs/49793166982) |
 | Resultado | en verde |
 | Archivo | `NEXUS-OS-10-amd64.iso` (`live-image-amd64.hybrid.iso`) |
 | Tamaño | 1.613.086.720 bytes (1,6 GB) |
-| SHA256 | `d9cda0d5ae9607bcda133cb9d5000952444411b68d21ef4e2fadf141af32e1b9` |
+| SHA256 | `9cff821038517634e5c761d427a908dcd33de8518fb456b63798d8a74e9ea156` |
 | Escritorio dentro de la ISO | 0 esenciales que faltan, 0 avisos |
 | Arranque del sistema | kernel a los 5 s, systemd a los 15 s y sesión gráfica sí |
-| Arranque por firmware BIOS | kernel, systemd y sesión gráfica completos, sin pulsar teclas |
-| Arranque por firmware UEFI | kernel, systemd y sesión gráfica completos, sin pulsar teclas |
+| Arranque por firmware BIOS | kernel, systemd y sesión gráfica, sin pulsar teclas |
+| Arranque por firmware UEFI | kernel, systemd y sesión gráfica, sin pulsar teclas |
+| Calamares dentro de la ISO | paquete `calamares`, `calamares-settings-debian` y binario `/usr/bin/calamares` |
+| Actualizaciones dentro de la ISO | `apt-get update` funciona y la simulación de mejora se resuelve (0 paquetes) |
 | Menús de arranque en la ISO | `timeout 100` (isolinux) y `set timeout=10` (grub) |
 
 Evidencia de la sesión gráfica en esa ejecución: `lightdm=active xorg=si greeter=no sesion=si xfwm=si`. No aparece el greeter porque la imagen Live entra directamente con el usuario `nexus`. El kernel inicializa `virtio_gpu` y su framebuffer (`fb0`), y Xorg corre en `:0` sobre `vt7`.
@@ -129,10 +133,10 @@ Antes de esa ejecución, en BIOS y en el modo directo faltaban las últimas lín
 | Sesión gráfica bajo firmware BIOS y UEFI | hecho | modos `bios` y `uefi`: `lightdm=active xorg=si greeter=no sesion=si xfwm=si` |
 | Arranque en una máquina virtual propia | pendiente | la prueba con QEMU no cuenta como prueba en hardware |
 | Escritorio NEXUS propio | pendiente | hoy es XFCE sin personalizar |
-| Instalación comprobada con Calamares | pendiente | sin prueba de instalación desatendida |
+| Instalación comprobada con Calamares | pendiente | el instalador está en la ISO (paquete y binario), pero no hay prueba de una instalación completa |
 | Wi-Fi, Bluetooth, sonido y suspensión en hardware real | pendiente | hace falta un equipo físico |
 | Prueba en el Dell Chromebook | pendiente | solo con firmware alternativo y sin datos que importen |
-| Actualizaciones del sistema | pendiente | falta definir qué se comprueba y cómo |
+| Actualizaciones del sistema | hecho | dentro de la ISO: `apt-get update` funciona y la simulación de mejora se resuelve. No probado en un equipo real |
 | Soporte ARM64 | pendiente | hace falta otra construcción completa |
 
 ## Archivos
@@ -142,5 +146,6 @@ Antes de esa ejecución, en BIOS y en el modo directo faltaban las últimas lín
 scripts/iso-check.sh          comprobación del catálogo de arranque de la ISO
 scripts/iso-desktop-check.sh  comprobación del escritorio dentro de la ISO
 scripts/boot-test.sh          arranque en QEMU (sistema, BIOS y UEFI)
+scripts/iso-update-check.sh   apt-get update y simulación de mejora dentro de la ISO
 README.md                     este documento
 ```
