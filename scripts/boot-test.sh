@@ -19,6 +19,7 @@ MODE="${2:-directo}"
 TIMEOUT="${3:-1200}"
 WAIT_GREETER="${WAIT_GREETER:-600}"
 SIN_SALIDA="${SIN_SALIDA:-300}"
+PULSAR="${PULSAR:-0}"
 
 GRAF_RE='Started .*lightdm|lightdm.*[Gg]reeter|Reached target .*[Gg]raphical|Xorg|xfwm4'
 
@@ -37,6 +38,43 @@ VGA="$WORK/vga.bin"
 VGA_PRE="$WORK/vga-antes.bin"
 BLOQUES="$WORK/blockstats.txt"
 : > "$LOG"
+
+# Habla con el monitor de QEMU, si hay socket y socat.
+hay_monitor() { [ -S "$MON" ] && command -v socat >/dev/null 2>&1; }
+mon() { hay_monitor || return 0; printf '%s\n' "$@" | timeout 10 socat - "UNIX-CONNECT:$MON" >/dev/null 2>&1 || true; }
+mon_out() { hay_monitor || return 0; printf '%s\n' "$@" | timeout 10 socat - "UNIX-CONNECT:$MON" 2>/dev/null || true; }
+
+esperar_archivo() { # archivo, segundos
+  i=0
+  while [ "$i" -lt "$2" ] && [ ! -s "$1" ]; do sleep 1; i=$((i + 1)); done
+}
+
+# Guarda la memoria de texto de la tarjeta VGA (0xb8000) y la traduce a texto.
+# En los modos con firmware sirve para ver qué cargador se ejecutó y qué dijo,
+# aunque no escriba nada en la consola serie.
+volcar_pantalla_texto() {
+  archivo="${1:-$VGA}"
+  if [ ! -s "$archivo" ]; then
+    echo "(no se pudo guardar la memoria de vídeo)"
+    return
+  fi
+  od -An -v -tu1 "$archivo" | tr -s ' ' '\n' | grep -v '^$' | awk '
+    { b[NR-1]=$1 }
+    END {
+      lineas=0
+      for (r=0; r<25; r++) {
+        linea=""
+        for (c=0; c<80; c++) {
+          v=b[r*160 + c*2]
+          if (v>=32 && v<127) linea=linea sprintf("%c", v); else linea=linea " "
+        }
+        sub(/[ ]+$/, "", linea)
+        if (linea != "") { print linea; lineas++ }
+      }
+      if (lineas==0) print "(pantalla de texto vacía)"
+    }'
+}
+
 
 COMUNES=(
   -accel tcg,thread=multi
@@ -85,6 +123,7 @@ elif [ "$MODE" = "uefi" ]; then
   done
 else
   ARGS=(-machine pc "${COMUNES[@]}" -boot d -monitor "unix:$MON,server=on,wait=off")
+  echo "monitor: socat=$(command -v socat >/dev/null 2>&1 && echo sí || echo no)"
 fi
 
 echo "Arrancando $ISO en QEMU (modo $MODE, sin KVM, límite ${TIMEOUT}s)"
@@ -163,11 +202,16 @@ while :; do
 
   ahora=$(date +%s)
   if [ "$MODE" != "directo" ] && [ "$teclas" -eq 0 ] && [ "$(( ahora - inicio ))" -ge 25 ]; then
+    echo "monitor a los $(( ahora - inicio ))s: socket=$([ -S "$MON" ] && echo sí || echo no)"
     mon "pmemsave 0xb8000 4096 $VGA_PRE"
     esperar_archivo "$VGA_PRE" 3
-    mon "sendkey ret"
     teclas=1
-    echo "tecla Enter enviada al cargador a los $(( ahora - inicio ))s"
+    if [ "$PULSAR" = "1" ]; then
+      mon "sendkey ret"
+      echo "tecla Enter enviada al cargador a los $(( ahora - inicio ))s"
+    else
+      echo "no se envía ninguna tecla (PULSAR=0)"
+    fi
   fi
   if [ "$got_kernel" -eq 0 ] && [ "$(( ahora - inicio ))" -ge "$SIN_SALIDA" ]; then
     motivo="sin salida de kernel en consola serie tras ${SIN_SALIDA}s"
@@ -192,42 +236,6 @@ cleanup
 trap - EXIT
 
 estado_de() { if [ "$1" -eq 1 ]; then echo "sí"; else echo "no"; fi; }
-
-# Habla con el monitor de QEMU, si hay socket y socat.
-hay_monitor() { [ -S "$MON" ] && command -v socat >/dev/null 2>&1; }
-mon() { hay_monitor || return 0; printf '%s\n' "$@" | timeout 10 socat - "UNIX-CONNECT:$MON" >/dev/null 2>&1 || true; }
-mon_out() { hay_monitor || return 0; printf '%s\n' "$@" | timeout 10 socat - "UNIX-CONNECT:$MON" 2>/dev/null || true; }
-
-esperar_archivo() { # archivo, segundos
-  i=0
-  while [ "$i" -lt "$2" ] && [ ! -s "$1" ]; do sleep 1; i=$((i + 1)); done
-}
-
-# Guarda la memoria de texto de la tarjeta VGA (0xb8000) y la traduce a texto.
-# En los modos con firmware sirve para ver qué cargador se ejecutó y qué dijo,
-# aunque no escriba nada en la consola serie.
-volcar_pantalla_texto() {
-  archivo="${1:-$VGA}"
-  if [ ! -s "$archivo" ]; then
-    echo "(no se pudo guardar la memoria de vídeo)"
-    return
-  fi
-  od -An -v -tu1 "$archivo" | tr -s ' ' '\n' | grep -v '^$' | awk '
-    { b[NR-1]=$1 }
-    END {
-      lineas=0
-      for (r=0; r<25; r++) {
-        linea=""
-        for (c=0; c<80; c++) {
-          v=b[r*160 + c*2]
-          if (v>=32 && v<127) linea=linea sprintf("%c", v); else linea=linea " "
-        }
-        sub(/[ ]+$/, "", linea)
-        if (linea != "") { print linea; lineas++ }
-      }
-      if (lineas==0) print "(pantalla de texto vacía)"
-    }'
-}
 
 if hay_monitor; then
   mon "pmemsave 0xb8000 4096 $VGA"

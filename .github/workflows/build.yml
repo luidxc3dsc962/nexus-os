@@ -204,6 +204,7 @@ jobs:
         shell: bash
         env:
           SIN_SALIDA: '150'
+          PULSAR: '1'
         run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso bios 240
 
       - name: Diagnóstico de arranque por firmware UEFI
@@ -212,4 +213,5 @@ jobs:
         shell: bash
         env:
           SIN_SALIDA: '150'
+          PULSAR: '1'
         run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso uefi 240

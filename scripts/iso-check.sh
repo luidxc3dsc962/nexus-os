@@ -73,8 +73,28 @@ if xorriso -osirrox on -indev "$ISO" -extract /isolinux "$DIRI" >/dev/null 2>&1 
   ls -l "$DIRI" | head -n 25
   echo "--- entradas y consola en los .cfg de /isolinux ---"
   grep -aHnE '^[[:space:]]*(append|kernel|label|serial|SERIAL)' "$DIRI"/*.cfg 2>/dev/null | head -n 25 || true
+  echo "--- tiempos de espera en los menús de /isolinux ---"
+  if grep -aqiE '^[[:space:]]*(timeout|ontimeout)' "$DIRI"/*.cfg 2>/dev/null; then
+    grep -aiHnE '^[[:space:]]*(timeout|ontimeout)' "$DIRI"/*.cfg 2>/dev/null | head -n 10
+  else
+    echo "(ningún menú de isolinux define TIMEOUT: espera una tecla para siempre)"
+  fi
+  echo "--- contenido de isolinux.cfg ---"
+  cat "$DIRI/isolinux.cfg" 2>/dev/null || echo "(no legible)"
 else
   echo "(no se pudo extraer /isolinux)"
+fi
+
+echo "--- tiempos de espera en grub ---"
+GRUBCFG="$TMPD/_boot_grub_grub.cfg"
+if [ -f "$GRUBCFG" ]; then
+  if grep -aqE '^[[:space:]]*set[[:space:]]+timeout' "$GRUBCFG"; then
+    grep -aE '^[[:space:]]*set[[:space:]]+(timeout|default)' "$GRUBCFG" | head -n 5
+  else
+    echo "(grub.cfg no define timeout)"
+  fi
+else
+  echo "(no se pudo leer grub.cfg)"
 fi
 
 echo "--- imágenes de arranque UEFI en la ISO ---"
