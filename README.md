@@ -44,20 +44,24 @@ sha256sum -c SHA256SUMS
 - No cambies el firmware del Chromebook ni instales en él hasta que la ISO arranque en la máquina virtual.
 - Quitar ChromeOS borra los archivos del equipo, y un fallo de firmware puede dejarlo inservible.
 
-## Prueba de arranque automática
+## Pruebas automáticas de arranque
 
-Después de construir la ISO, el flujo de trabajo la arranca en QEMU dos veces: una con firmware BIOS y otra con UEFI (OVMF). Lo hace `scripts/boot-test.sh`.
+El flujo de trabajo hace tres comprobaciones sobre la ISO recién construida.
+
+**1. Estructura de arranque** (`scripts/iso-check.sh`): lee el catálogo El Torito y confirma que existen imágenes de arranque BIOS y UEFI. También imprime las líneas `append`/`linux` de las configuraciones de arranque.
+
+**2. Arranque del sistema** (`scripts/boot-test.sh ... directo`): extrae `/live/vmlinuz` e `/live/initrd.img` de la ISO, los arranca en QEMU con el CD de la ISO conectado y parámetros de consola serie controlados por la prueba. Esta prueba es obligatoria: falla si no arranca el kernel, si live-boot no encuentra el sistema de archivos, si hay un kernel panic o si no se llega a systemd. Si llega a systemd pero no a la sesión gráfica dentro del tiempo de espera, deja un aviso y no marca la ejecución en rojo.
+
+**3. Arranque por firmware** (modos `bios` y `uefi`): arranca la ISO como CD con firmware BIOS y con UEFI (OVMF). Son diagnósticos y no hacen fallar la ejecución. En las ejecuciones hechas hasta ahora, el firmware UEFI carga la imagen de arranque pero el kernel no escribe en la consola serie, así que esta ruta todavía no está verificada de extremo a extremo.
 
 ```
-bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso bios 1800
-bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso uefi 1800
+bash scripts/iso-check.sh NEXUS-OS-10-amd64.iso
+bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso directo 1500
+bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso bios 240
+bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso uefi 240
 ```
 
-Cada prueba lee la consola serie y comprueba cuatro etapas: kernel, initramfs, systemd y sesión gráfica. La ejecución falla si no arranca el kernel, si aparece un kernel panic o si no se llega al espacio de usuario. Si se llega a systemd pero no a la sesión gráfica dentro del tiempo de espera, deja un aviso y no marca la ejecución en rojo.
-
-Para poder leer la consola serie, la ISO se construye con `console=tty0 console=ttyS0,115200n8` en los parámetros de arranque. En un equipo sin puerto serie no cambia nada visible.
-
-Los runners de GitHub no tienen KVM, así que QEMU emula el procesador por software: el arranque es lento y no se parece a la velocidad de un equipo real.
+Los runners de GitHub no tienen KVM, así que QEMU emula el procesador por software: el arranque es lento y no refleja la velocidad de un equipo real. Que el sistema arranque en QEMU no demuestra que arranque en el Chromebook.
 
 ## Última construcción
 
@@ -87,6 +91,7 @@ Esta construcción generó la imagen y pasó la comprobación de tamaño del flu
 
 ```
 .github/workflows/build.yml   construcción de la ISO y pruebas de arranque
-scripts/boot-test.sh          arranque de la ISO en QEMU (BIOS y UEFI)
+scripts/iso-check.sh          comprobación del catálogo de arranque de la ISO
+scripts/boot-test.sh          arranque en QEMU (sistema, BIOS y UEFI)
 README.md                     este documento
 ```

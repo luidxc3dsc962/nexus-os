@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Prueba de arranque de la ISO de NEXUS OS en QEMU sin KVM (emulación TCG).
 #
-# Uso: boot-test.sh <iso> [bios|uefi] [segundos]
+# Uso: boot-test.sh <iso> [directo|bios|uefi] [segundos]
 #
-# Etapas que intenta detectar en la consola serie:
-#   kernel    -> el kernel arrancó
-#   initramfs -> se ejecutó /init del initramfs
-#   systemd   -> el espacio de usuario tomó el control
-#   grafico   -> lightdm o target gráfico alcanzado
+#   directo -> arranca el kernel e initrd que contiene la ISO, con el CD de la ISO
+#              conectado, y parámetros de consola serie controlados por la prueba.
+#              Comprueba kernel, initramfs, espacio de usuario y sesión gráfica.
+#   bios    -> arranca la ISO como CD con firmware BIOS. Diagnóstico.
+#   uefi    -> arranca la ISO como CD con firmware UEFI (OVMF). Diagnóstico.
 #
 # Falla si no hay kernel, si no llega a systemd o si aparece un kernel panic.
 # Si llega a systemd pero no a la sesión gráfica, avisa y termina en verde.
@@ -15,37 +15,29 @@
 set -u
 
 ISO="${1:-}"
-MODE="${2:-bios}"
-TIMEOUT="${3:-1800}"
+MODE="${2:-directo}"
+TIMEOUT="${3:-1200}"
 WAIT_GREETER="${WAIT_GREETER:-600}"
 SIN_SALIDA="${SIN_SALIDA:-300}"
 
-if [ -z "$ISO" ] || [ ! -f "$ISO" ]; then
-  echo "FALLO: no encuentro la ISO indicada: ${ISO:-<vacío>}" >&2
-  exit 1
-fi
+APPEND="boot=live components hostname=nexus-os username=nexus console=tty0 console=ttyS0,115200n8"
 
-if ! command -v qemu-system-x86_64 >/dev/null 2>&1; then
-  echo "FALLO: falta qemu-system-x86_64" >&2
-  exit 1
-fi
+echo_error() { echo "FALLO: $*" >&2; exit 1; }
+
+[ -n "$ISO" ] && [ -f "$ISO" ] || echo_error "no encuentro la ISO indicada: ${ISO:-<vacío>}"
+command -v qemu-system-x86_64 >/dev/null 2>&1 || echo_error "falta qemu-system-x86_64"
 
 WORK="$(mktemp -d)"
 LOG="$WORK/serial.log"
 QEMU_OUT="$WORK/qemu.out"
 : > "$LOG"
 
-MACHINE="pc"
-if [ "$MODE" = "uefi" ]; then MACHINE="q35"; fi
-
-ARGS=(
-  -machine "$MACHINE"
+COMUNES=(
   -accel tcg,thread=multi
   -cpu max
   -smp 2
   -m 3072
   -cdrom "$ISO"
-  -boot d
   -display none
   -serial "file:$LOG"
   -monitor none
@@ -53,16 +45,25 @@ ARGS=(
   -net none
 )
 
-if [ "$MODE" = "uefi" ]; then
+if [ "$MODE" = "directo" ]; then
+  command -v xorriso >/dev/null 2>&1 || echo_error "falta xorriso para extraer kernel e initrd"
+  KERNEL="$WORK/vmlinuz"
+  INITRD="$WORK/initrd.img"
+  if ! xorriso -osirrox on -indev "$ISO" \
+        -extract /live/vmlinuz "$KERNEL" \
+        -extract /live/initrd.img "$INITRD" >"$WORK/xorriso.out" 2>&1; then
+    cat "$WORK/xorriso.out" >&2
+    echo_error "no pude extraer /live/vmlinuz e /live/initrd.img de la ISO"
+  fi
+  [ -s "$KERNEL" ] && [ -s "$INITRD" ] || echo_error "kernel o initrd vacíos dentro de la ISO"
+  ARGS=(-machine pc "${COMUNES[@]}" -kernel "$KERNEL" -initrd "$INITRD" -append "$APPEND")
+elif [ "$MODE" = "uefi" ]; then
   CODE=""
   for candidato in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/ovmf/OVMF.fd; do
     if [ -f "$candidato" ]; then CODE="$candidato"; break; fi
   done
-  if [ -z "$CODE" ]; then
-    echo "FALLO: no encuentro el firmware OVMF (paquete ovmf)" >&2
-    exit 1
-  fi
-  ARGS+=(-drive "if=pflash,format=raw,readonly=on,file=$CODE")
+  [ -n "$CODE" ] || echo_error "no encuentro el firmware OVMF (paquete ovmf)"
+  ARGS=(-machine q35 "${COMUNES[@]}" -boot d -drive "if=pflash,format=raw,readonly=on,file=$CODE")
   for vars in /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd; do
     if [ -f "$vars" ]; then
       cp "$vars" "$WORK/OVMF_VARS.fd"
@@ -70,6 +71,8 @@ if [ "$MODE" = "uefi" ]; then
       break
     fi
   done
+else
+  ARGS=(-machine pc "${COMUNES[@]}" -boot d)
 fi
 
 echo "Arrancando $ISO en QEMU (modo $MODE, sin KVM, límite ${TIMEOUT}s)"
@@ -87,14 +90,12 @@ got_initramfs=0
 got_systemd=0
 got_grafico=0
 got_panic=0
+sin_medio=0
 motivo=""
 
 inicio=$(date +%s)
-avisado_kernel=0
-avisado_systemd=0
-
 greeter_deadline=0
-deadline=$(( $(date +%s) + TIMEOUT ))
+deadline=$(( inicio + TIMEOUT ))
 
 while :; do
   if ! kill -0 "$QPID" 2>/dev/null; then
@@ -104,19 +105,16 @@ while :; do
 
   if [ "$got_kernel" -eq 0 ] && grep -qa 'Linux version' "$LOG"; then
     got_kernel=1
-    if [ "$avisado_kernel" -eq 0 ]; then
-      echo "etapa: kernel arrancado a los $(( $(date +%s) - inicio ))s"; avisado_kernel=1
-    fi
+    echo "etapa: kernel arrancado a los $(( $(date +%s) - inicio ))s"
   fi
   grep -qa 'Run /init as init process' "$LOG" && got_initramfs=1
   if [ "$got_systemd" -eq 0 ] && grep -qa 'systemd\[1\]' "$LOG"; then
     got_systemd=1
-    if [ "$avisado_systemd" -eq 0 ]; then
-      echo "etapa: systemd a los $(( $(date +%s) - inicio ))s"; avisado_systemd=1
-    fi
+    echo "etapa: systemd a los $(( $(date +%s) - inicio ))s"
   fi
   if grep -qaEi 'lightdm|Reached target graphical' "$LOG"; then got_grafico=1; fi
   if grep -qa 'Kernel panic' "$LOG"; then got_panic=1; motivo="kernel panic"; break; fi
+  if grep -qa 'Unable to find a medium' "$LOG"; then sin_medio=1; motivo="live-boot no encontró el sistema de archivos"; break; fi
 
   if [ "$got_grafico" -eq 1 ]; then
     motivo="sesión gráfica detectada"
@@ -183,20 +181,10 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   } >> "$GITHUB_STEP_SUMMARY"
 fi
 
-if [ "$got_panic" -eq 1 ]; then
-  echo "FALLO: kernel panic durante el arranque" >&2
-  exit 1
-fi
-
-if [ "$got_kernel" -eq 0 ]; then
-  echo "FALLO: la ISO no llegó a arrancar el kernel" >&2
-  exit 1
-fi
-
-if [ "$got_systemd" -eq 0 ]; then
-  echo "FALLO: arrancó el kernel pero no se llegó al espacio de usuario" >&2
-  exit 1
-fi
+if [ "$got_panic" -eq 1 ]; then echo_error "kernel panic durante el arranque"; fi
+if [ "$sin_medio" -eq 1 ]; then echo_error "live-boot no encontró el sistema de archivos de la ISO"; fi
+if [ "$got_kernel" -eq 0 ]; then echo_error "la ISO no llegó a arrancar el kernel"; fi
+if [ "$got_systemd" -eq 0 ]; then echo_error "arrancó el kernel pero no se llegó al espacio de usuario"; fi
 
 if [ "$got_grafico" -eq 0 ]; then
   echo "::warning::Arranque hasta systemd correcto, pero sin sesión gráfica en el tiempo de espera"

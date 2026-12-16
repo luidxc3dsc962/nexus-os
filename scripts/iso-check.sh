@@ -35,6 +35,19 @@ echo "--- área de sistema ---"
 printf '%s\n' "$AREA" | head -n 12
 echo "BIOS: $BIOS | UEFI: $UEFI"
 
+TMPD="$(mktemp -d)"
+LINEAS=""
+for cfg in /isolinux/isolinux.cfg /boot/grub/grub.cfg; do
+  destino="$TMPD/$(echo "$cfg" | tr '/' '_')"
+  if xorriso -osirrox on -indev "$ISO" -extract "$cfg" "$destino" >/dev/null 2>&1; then
+    LINEAS="$LINEAS$(grep -aE '^[[:space:]]*(append|linux)' "$destino" | head -n 4)
+"
+  fi
+done
+
+echo "--- líneas de arranque encontradas ---"
+if [ -n "$LINEAS" ]; then printf '%s\n' "$LINEAS"; else echo "(no se pudieron leer las configuraciones de arranque)"; fi
+
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
     echo "### Estructura de arranque de la ISO"
@@ -44,6 +57,14 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| BIOS (El Torito) | $BIOS |"
     echo "| UEFI (El Torito) | $UEFI |"
     echo ""
+    if [ -n "$LINEAS" ]; then
+      echo "Líneas de arranque:"
+      echo ""
+      echo '```'
+      printf '%s\n' "$LINEAS"
+      echo '```'
+      echo ""
+    fi
   } >> "$GITHUB_STEP_SUMMARY"
 fi
 

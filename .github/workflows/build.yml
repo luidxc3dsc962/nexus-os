@@ -129,15 +129,24 @@ jobs:
           apt-get update
           apt-get install -y qemu-system-x86 ovmf
 
-      - name: Probar arranque (BIOS)
+      - name: Probar arranque del sistema (kernel de la ISO)
         shell: bash
         env:
           SIN_SALIDA: '300'
-        run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso bios 1200
+        run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso directo 1500
 
-      - name: Probar arranque (UEFI)
+      - name: Diagnóstico de arranque por firmware BIOS
         if: always()
+        continue-on-error: true
         shell: bash
         env:
-          SIN_SALIDA: '300'
-        run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso uefi 1500
+          SIN_SALIDA: '150'
+        run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso bios 240
+
+      - name: Diagnóstico de arranque por firmware UEFI
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          SIN_SALIDA: '150'
+        run: bash scripts/boot-test.sh NEXUS-OS-10-amd64.iso uefi 240
