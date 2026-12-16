@@ -54,7 +54,7 @@ El flujo de trabajo hace cuatro comprobaciones sobre la ISO recién construida.
 
 **3. Arranque del sistema** (`scripts/boot-test.sh ... directo`): extrae `/live/vmlinuz` e `/live/initrd.img` de la ISO, los arranca en QEMU con el CD de la ISO conectado y parámetros de consola serie controlados por la prueba. Usa `-vga none -device virtio-vga` para que el kernel tenga KMS (`virtio_gpu`) y Xorg pueda arrancar. Esta prueba es obligatoria: falla si no arranca el kernel, si live-boot no encuentra el sistema de archivos, si hay un kernel panic o si no se llega a systemd. Si llega a systemd pero no a la sesión gráfica dentro del tiempo de espera, deja un aviso y no marca la ejecución en rojo.
 
-**4. Arranque por firmware** (modos `bios` y `uefi`): arranca la ISO como CD con firmware BIOS y con UEFI (OVMF). Son diagnósticos y no hacen fallar la ejecución. En las ejecuciones hechas hasta ahora no aparece salida de kernel en la consola serie, así que esta ruta no está verificada de extremo a extremo. La configuración de arranque de la ISO sí incluye `console=ttyS0,115200n8`, según imprime `iso-check.sh`.
+**4. Arranque por firmware** (modos `bios` y `uefi`): arranca la ISO como CD con firmware BIOS y con UEFI (OVMF). Son diagnósticos y no hacen fallar la ejecución. Ambos llegan hoy al kernel y a systemd sin que nadie pulse una tecla (ver "Última construcción").
 
 ### Cómo se comprueba la sesión gráfica
 
@@ -77,24 +77,41 @@ Los runners de GitHub no tienen KVM, así que QEMU emula el procesador por softw
 | Dato | Valor |
 | --- | --- |
 | Fecha | 2026-12-15 |
-| Ejecución | [49705514252](https://github.com/luidxc3dsc962/nexus-os/actions/runs/49705514252) |
+| Ejecución | [49717718404](https://github.com/luidxc3dsc962/nexus-os/actions/runs/49717718404) |
 | Resultado | en verde |
 | Archivo | `NEXUS-OS-10-amd64.iso` (`live-image-amd64.hybrid.iso`) |
 | Tamaño | 1.613.086.720 bytes (1,6 GB) |
-| SHA256 | `7c90b9d855863574d2798d2e4c400bea82fe81ef499534fe8ba32827eca531d1` |
+| SHA256 | `9664cbd63e29f6ce03e0a8f800e8f715dc9612de065872fcc2fa9adf96b7e776` |
 | Escritorio dentro de la ISO | 0 esenciales que faltan, 0 avisos |
 | Arranque del sistema | kernel a los 5 s, systemd a los 15 s y sesión gráfica sí |
+| Arranque por firmware BIOS | kernel a los 20 s y systemd a los 33 s, sin pulsar teclas |
+| Arranque por firmware UEFI | kernel a los 20 s y systemd a los 25 s, sin pulsar teclas |
+| Menús de arranque en la ISO | `timeout 100` (isolinux) y `set timeout=10` (grub) |
 
 Evidencia de la sesión gráfica en esa ejecución: `lightdm=active xorg=si greeter=no sesion=si xfwm=si`. No aparece el greeter porque la imagen Live entra directamente con el usuario `nexus`. El kernel inicializa `virtio_gpu` y su framebuffer (`fb0`), y Xorg corre en `:0` sobre `vt7`.
 
-Las dos pruebas de firmware (BIOS y UEFI) siguen sin mostrar salida de kernel en la consola serie.
+### Arranque por firmware: causa encontrada y corrección
+
+Hasta la ejecución 49711783672 los modos `bios` y `uefi` no mostraban nada en la consola serie. La causa no era la consola ni el kernel, sino los menús de arranque:
+
+- `/isolinux/isolinux.cfg` de la ISO traía `timeout 0`, que en syslinux significa esperar para siempre.
+- `/boot/grub/grub.cfg` no definía ningún `timeout`.
+
+Con esa configuración el cargador se quedaba parado en el menú y nunca cedía el control al kernel. La prueba quedó demostrada en dos pasos: sin teclas no aparecía nada en 150 s, y al inyectar un Enter a los 25 s por el monitor de QEMU llegaban kernel y systemd (BIOS: kernel a los 43 s; UEFI: kernel a los 33 s).
+
+La corrección es un gancho binario de live-build, `config/hooks/normal/9001-nexus-arranque-auto.hook.binary`, que antes de crear la ISO pone `timeout 100` en el menú de isolinux y `set timeout=10` en el de grub. Es defensivo: si el archivo no existe o ya tiene una espera, no toca nada. `iso-check.sh` lee la ISO ya construida y confirma que la espera está dentro: `isolinux.cfg:4:timeout 100` y `set timeout=10`.
+
+En esa misma ejecución los dos diagnósticos de firmware arrancan solos, sin ninguna tecla (`no se envía ninguna tecla (PULSAR=0)`): BIOS llega al kernel a los 20 s y a systemd a los 33 s; UEFI llega al kernel a los 20 s y a systemd a los 25 s. En los dos el registro muestra `Starting lightdm.service`.
+
+Lo que todavía no está afirmado: la sesión gráfica bajo firmware. `grafico: no` en esos modos no indica un fallo, sino que la unidad `nexus-diag` no se ejecuta porque la línea de comandos de la ISO no lleva `nexus.diag`; sin ese marcador la prueba no puede confirmar LightDM activo ni Xorg. Además esos modos siguen usando la tarjeta VGA por defecto (`bochs-drm`), no `virtio-vga`. La comprobación gráfica obligatoria sigue siendo el modo `directo`, que está en verde.
 
 ## Pendiente
 
 - [x] Primera ISO construida
 - [ ] Arranque comprobado en una máquina virtual propia (la prueba con QEMU no cuenta como prueba en hardware)
 - [x] Sesión gráfica en QEMU: LightDM activo y Xorg corriendo con `virtio-vga`
-- [ ] Arranque por firmware BIOS y UEFI verificado de extremo a extremo (hoy solo diagnóstico, sin salida de kernel)
+- [x] Arranque por firmware BIOS y UEFI hasta el espacio de usuario, sin pulsar teclas (QEMU)
+- [ ] Sesión gráfica bajo firmware: `nexus.diag` no llega en ese arranque y la tarjeta emulada no es `virtio-vga`, así que no hay evidencia de LightDM activo ni de Xorg por esa ruta
 - [ ] Escritorio NEXUS propio (hoy es XFCE sin personalizar)
 - [ ] Instalación comprobada con Calamares
 - [ ] Wi-Fi, Bluetooth, sonido y suspensión comprobados en hardware real
