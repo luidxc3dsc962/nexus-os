@@ -124,6 +124,10 @@ jobs:
         shell: bash
         run: bash scripts/iso-check.sh NEXUS-OS-10-amd64.iso
 
+      - name: Comprobar el escritorio dentro de la ISO
+        shell: bash
+        run: bash scripts/iso-desktop-check.sh NEXUS-OS-10-amd64.iso
+
       - name: Instalar QEMU
         run: |
           apt-get update

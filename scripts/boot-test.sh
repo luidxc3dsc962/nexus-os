@@ -59,6 +59,13 @@ if [ "$MODE" = "directo" ]; then
   fi
   [ -s "$KERNEL" ] && [ -s "$INITRD" ] || echo_error "kernel o initrd vacíos dentro de la ISO"
   ARGS=(-machine pc "${COMUNES[@]}" -vga none -device virtio-vga -kernel "$KERNEL" -initrd "$INITRD" -append "$APPEND")
+  # La tarjeta emulada debe dar KMS a Xorg; virtio-vga lo hace, la VGA por
+  # defecto no. Avisamos si este QEMU no la conoce.
+  if qemu-system-x86_64 -device help 2>&1 | grep -qw "virtio-vga"; then
+    echo "tarjeta emulada: virtio-vga"
+  else
+    echo "::warning::este QEMU no lista virtio-vga; la sesión gráfica podría no arrancar"
+  fi
 elif [ "$MODE" = "uefi" ]; then
   CODE=""
   for candidato in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/ovmf/OVMF.fd; do
@@ -168,8 +175,18 @@ else
 fi
 
 if [ "$got_grafico" -eq 0 ] && [ -s "$LOG" ]; then
+  if grep -aqiE 'virtio' "$LOG"; then
+    echo "tarjeta virtio vista por el kernel: sí"
+  else
+    echo "tarjeta virtio vista por el kernel: no"
+  fi
   echo "--- rastro de escritorio (lightdm, Xorg, drm) ---"
-  grep -aiE 'lightdm|xorg|modeset|glamor|drm|virtio_gpu' "$LOG" | tail -n 15 || true
+  rastro="$(grep -aiE 'lightdm|xorg|modeset|glamor|drm|virtio_gpu' "$LOG" | tail -n 15 || true)"
+  if [ -n "$rastro" ]; then
+    printf '%s\n' "$rastro"
+  else
+    echo "(no hay ninguna línea de lightdm, Xorg ni drm en la consola serie)"
+  fi
 fi
 
 if [ -s "$QEMU_OUT" ]; then
