@@ -34,6 +34,8 @@ LOG="$WORK/serial.log"
 QEMU_OUT="$WORK/qemu.out"
 MON="$WORK/monitor.sock"
 VGA="$WORK/vga.bin"
+VGA_PRE="$WORK/vga-antes.bin"
+BLOQUES="$WORK/blockstats.txt"
 : > "$LOG"
 
 COMUNES=(
@@ -101,6 +103,7 @@ got_systemd=0
 got_grafico=0
 got_panic=0
 sin_medio=0
+teclas=0
 motivo=""
 linea_graf=""
 
@@ -159,6 +162,13 @@ while :; do
   fi
 
   ahora=$(date +%s)
+  if [ "$MODE" != "directo" ] && [ "$teclas" -eq 0 ] && [ "$(( ahora - inicio ))" -ge 25 ]; then
+    mon "pmemsave 0xb8000 4096 $VGA_PRE"
+    esperar_archivo "$VGA_PRE" 3
+    mon "sendkey ret"
+    teclas=1
+    echo "tecla Enter enviada al cargador a los $(( ahora - inicio ))s"
+  fi
   if [ "$got_kernel" -eq 0 ] && [ "$(( ahora - inicio ))" -ge "$SIN_SALIDA" ]; then
     motivo="sin salida de kernel en consola serie tras ${SIN_SALIDA}s"
     break
@@ -183,15 +193,26 @@ trap - EXIT
 
 estado_de() { if [ "$1" -eq 1 ]; then echo "sí"; else echo "no"; fi; }
 
+# Habla con el monitor de QEMU, si hay socket y socat.
+hay_monitor() { [ -S "$MON" ] && command -v socat >/dev/null 2>&1; }
+mon() { hay_monitor || return 0; printf '%s\n' "$@" | timeout 10 socat - "UNIX-CONNECT:$MON" >/dev/null 2>&1 || true; }
+mon_out() { hay_monitor || return 0; printf '%s\n' "$@" | timeout 10 socat - "UNIX-CONNECT:$MON" 2>/dev/null || true; }
+
+esperar_archivo() { # archivo, segundos
+  i=0
+  while [ "$i" -lt "$2" ] && [ ! -s "$1" ]; do sleep 1; i=$((i + 1)); done
+}
+
 # Guarda la memoria de texto de la tarjeta VGA (0xb8000) y la traduce a texto.
 # En los modos con firmware sirve para ver qué cargador se ejecutó y qué dijo,
 # aunque no escriba nada en la consola serie.
 volcar_pantalla_texto() {
-  if [ ! -s "$VGA" ]; then
+  archivo="${1:-$VGA}"
+  if [ ! -s "$archivo" ]; then
     echo "(no se pudo guardar la memoria de vídeo)"
     return
   fi
-  od -An -v -tu1 "$VGA" | tr -s ' ' '\n' | grep -v '^$' | awk '
+  od -An -v -tu1 "$archivo" | tr -s ' ' '\n' | grep -v '^$' | awk '
     { b[NR-1]=$1 }
     END {
       lineas=0
@@ -208,8 +229,10 @@ volcar_pantalla_texto() {
     }'
 }
 
-if [ -S "$MON" ] && command -v socat >/dev/null 2>&1; then
-  printf 'pmemsave 0xb8000 4096 %s\n' "$VGA" | timeout 15 socat - "UNIX-CONNECT:$MON" >/dev/null 2>&1 || true
+if hay_monitor; then
+  mon "pmemsave 0xb8000 4096 $VGA"
+  esperar_archivo "$VGA" 5
+  mon_out "info blockstats" > "$BLOQUES" 2>/dev/null || true
 fi
 
 echo "--- etapas detectadas (modo $MODE) ---"
@@ -228,8 +251,14 @@ else
 fi
 
 if [ "$MODE" != "directo" ]; then
-  echo "--- pantalla de texto de la tarjeta de vídeo ---"
-  volcar_pantalla_texto
+  echo "--- pantalla de texto antes de enviar teclas (${VGA_PRE}) ---"
+  volcar_pantalla_texto "$VGA_PRE"
+  echo "--- pantalla de texto al terminar (${VGA}) ---"
+  volcar_pantalla_texto "$VGA"
+  if [ -s "$BLOQUES" ]; then
+    echo "--- lecturas del CD según el monitor de QEMU ---"
+    grep -aE "rd_bytes|cd" "$BLOQUES" | head -n 12 || true
+  fi
 fi
 
 if [ "$got_grafico" -eq 0 ] && [ -s "$LOG" ]; then

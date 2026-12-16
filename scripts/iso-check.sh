@@ -67,6 +67,26 @@ for cfg in /isolinux/isolinux.cfg /boot/grub/grub.cfg; do
 done
 echo "cargadores sin console=ttyS0 en sus entradas: $SIN_CONSOLA"
 
+echo "--- contenido de /isolinux ---"
+DIRI="$TMPD/isolinux"
+if xorriso -osirrox on -indev "$ISO" -extract /isolinux "$DIRI" >/dev/null 2>&1 && [ -d "$DIRI" ]; then
+  ls -l "$DIRI" | head -n 25
+  echo "--- entradas y consola en los .cfg de /isolinux ---"
+  grep -aHnE '^[[:space:]]*(append|kernel|label|serial|SERIAL)' "$DIRI"/*.cfg 2>/dev/null | head -n 25 || true
+else
+  echo "(no se pudo extraer /isolinux)"
+fi
+
+echo "--- imágenes de arranque UEFI en la ISO ---"
+for f in /boot/grub/efi.img /EFI/boot/bootx64.efi; do
+  d="$TMPD/$(echo "$f" | tr '/' '_')"
+  if xorriso -osirrox on -indev "$ISO" -extract "$f" "$d" >/dev/null 2>&1 && [ -s "$d" ]; then
+    echo "$f: $(stat -c%s "$d") bytes"
+  else
+    echo "$f: no encontrado"
+  fi
+done
+
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
     echo "### Estructura de arranque de la ISO"
