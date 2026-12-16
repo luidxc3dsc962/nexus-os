@@ -20,6 +20,8 @@ TIMEOUT="${3:-1200}"
 WAIT_GREETER="${WAIT_GREETER:-600}"
 SIN_SALIDA="${SIN_SALIDA:-300}"
 
+GRAF_RE='Started .*lightdm|lightdm.*[Gg]reeter|Reached target .*[Gg]raphical|Xorg|xfwm4'
+
 APPEND="boot=live components hostname=nexus-os username=nexus console=tty0 console=ttyS0,115200n8"
 
 echo_error() { echo "FALLO: $*" >&2; exit 1; }
@@ -92,6 +94,7 @@ got_grafico=0
 got_panic=0
 sin_medio=0
 motivo=""
+linea_graf=""
 
 inicio=$(date +%s)
 greeter_deadline=0
@@ -112,7 +115,10 @@ while :; do
     got_systemd=1
     echo "etapa: systemd a los $(( $(date +%s) - inicio ))s"
   fi
-  if grep -qaEi 'lightdm|Reached target graphical' "$LOG"; then got_grafico=1; fi
+  if [ "$got_grafico" -eq 0 ] && grep -qaE "$GRAF_RE" "$LOG"; then
+    got_grafico=1
+    linea_graf="$(grep -m1 -aE "$GRAF_RE" "$LOG" | tr -d '\r' | cut -c1-160)"
+  fi
   if grep -qa 'Kernel panic' "$LOG"; then got_panic=1; motivo="kernel panic"; break; fi
   if grep -qa 'Unable to find a medium' "$LOG"; then sin_medio=1; motivo="live-boot no encontró el sistema de archivos"; break; fi
 
@@ -151,6 +157,7 @@ echo "kernel:    $(estado_de "$got_kernel")"
 echo "initramfs: $(estado_de "$got_initramfs")"
 echo "systemd:   $(estado_de "$got_systemd")"
 echo "grafico:   $(estado_de "$got_grafico")"
+if [ -n "$linea_graf" ]; then echo "linea de escritorio: $linea_graf"; fi
 echo "motivo de parada: ${motivo:-desconocido}"
 
 if [ -s "$LOG" ]; then
@@ -175,6 +182,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| initramfs | $(estado_de "$got_initramfs") |"
     echo "| systemd | $(estado_de "$got_systemd") |"
     echo "| sesión gráfica | $(estado_de "$got_grafico") |"
+    if [ -n "$linea_graf" ]; then echo "| línea detectada | \`$(printf '%s' "$linea_graf" | tr '`' "'")\` |"; fi
     echo ""
     echo "Parada: ${motivo:-desconocido}"
     echo ""
